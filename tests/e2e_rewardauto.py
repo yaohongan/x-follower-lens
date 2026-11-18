@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""每天自动更新:打开 x.com 任何页面后,后台悄悄开奖励页和账号分析页,读完自动关掉;关掉开关则不开。运行:python3 tests/e2e_rewardauto.py"""
+"""每天自动更新(v0.28 起默认开):打开 x.com 任何页面后,或者后台定时检查时(不用开 X),后台悄悄开奖励页和账号分析页,读完自动关掉;关掉开关则不开。运行:python3 tests/e2e_rewardauto.py"""
 import json, tempfile, time, os, hashlib, datetime, ssl, threading, subprocess, http.server
 from playwright.sync_api import sync_playwright
 EXT=os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -37,8 +37,12 @@ with sync_playwright() as p:
     ctx=p.chromium.launch_persistent_context(tempfile.mkdtemp(),executable_path=EXE,headless=True,args=[f"--disable-extensions-except={EXT}",f"--load-extension={EXT}","--host-resolver-rules=MAP x.com 127.0.0.1:8443","--ignore-certificate-errors","--no-proxy-server"],viewport={"width":700,"height":500})
     eid="".join(chr(ord("a")+int(c,16)) for c in hashlib.sha256(EXT.encode()).hexdigest()[:32])
     pop=ctx.new_page(); pop.goto(f"chrome-extension://{eid}/popup.html"); pop.wait_for_timeout(600)
-    check("弹窗:「每天自动更新」默认关",pop.evaluate("!document.querySelector('input[data-key=rewardAuto]').checked"))
-    # 1. 关着:打开 X 页面,后台不开任何页面
+    check("弹窗:「每天自动更新」默认开",pop.evaluate("document.querySelector('input[data-key=rewardAuto]').checked"))
+    sw=[w for w in ctx.service_workers if eid in w.url][0]
+    al=sw.evaluate("new Promise(r=>chrome.alarms.get('fl-auto',r))")
+    check("后台定时检查已登记(每 30 分钟)",al and al.get("periodInMinutes")==30,al)
+    # 1. 关掉开关:打开 X 页面,后台不开任何页面
+    pop.click('input[data-key=rewardAuto]'); pop.wait_for_timeout(400)
     pg=ctx.new_page(); pg.goto("https://x.com/home"); pg.wait_for_timeout(9000)
     check("开关关着:打开 x.com 后,后台没有去开奖励页/分析页",hits["reward"]==0 and hits["daily"]==0,hits)
     pg.close()
@@ -64,5 +68,26 @@ with sync_playwright() as p:
     pg.wait_for_timeout(1000); before=dict(hits)
     pg.reload(); pg.wait_for_timeout(9000)
     check("今天的数据已齐:再打开 x.com 也不再后台开页面",(hits["reward"],hits["daily"])==(before["reward"],before["daily"]),(before,hits))
+    # 4. 不开 X:关掉所有 x.com 页面,清空数据,后台定时检查自己去读
+    pg.close()
+    pop.evaluate("new Promise(r=>chrome.storage.local.remove(['fl_reward','fl_daily','fl_auto'],r))")
+    before=dict(hits); sw.evaluate("checkDue()")
+    t0=time.time()
+    while time.time()-t0<60:
+        got=pop.evaluate("new Promise(r=>chrome.storage.local.get(['fl_reward','fl_daily'],o=>r(!!(o.fl_reward&&o.fl_reward.v)&&!!(o.fl_daily&&o.fl_daily.days))))")
+        if got: break
+        pop.wait_for_timeout(1500)
+    check("没开 X 页面:后台定时检查自己读到了奖励累计和每日曝光",got and hits["reward"]==before["reward"]+1 and hits["daily"]==before["daily"]+1,(before,hits))
+    pop.wait_for_timeout(2500)
+    check("读完关掉,没有残留标签页",not [u.url for u in ctx.pages if "fl_auto" in u.url])
+    # 5. 老用户升级:以前存的是「关」(旧默认),升级时打开一次;之后自己关掉不会被改回
+    pop.evaluate("new Promise(r=>chrome.storage.local.get('fl_settings',o=>chrome.storage.local.set({fl_settings:Object.assign({},o.fl_settings,{rewardAuto:false})},r)))")
+    pop.evaluate("new Promise(r=>chrome.storage.local.remove('fl_mig28',r))")
+    sw.evaluate("new Promise(r=>migrate28(r))")
+    s1=pop.evaluate("new Promise(r=>chrome.storage.local.get('fl_settings',o=>r(o.fl_settings.rewardAuto)))")
+    pop.evaluate("new Promise(r=>chrome.storage.local.get('fl_settings',o=>chrome.storage.local.set({fl_settings:Object.assign({},o.fl_settings,{rewardAuto:false})},r)))")
+    sw.evaluate("new Promise(r=>migrate28(r))")
+    s2=pop.evaluate("new Promise(r=>chrome.storage.local.get('fl_settings',o=>r(o.fl_settings.rewardAuto)))")
+    check("升级迁移:旧的「关」改成开;之后用户自己关掉,不再改回",s1 is True and s2 is False,(s1,s2))
     ctx.close()
 print("ALL PASS" if ok else "SOME FAIL")

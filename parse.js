@@ -15,7 +15,7 @@
     cardBtn: true,        // 个人主页上显示「生成名片」按钮
     replyMark: true,      // 评论区:大 V 回复高亮
     replyDim: false,      // 评论区:疑似互粉号/低活跃号的回复淡化(默认关)
-    rewardAuto: false,    // 每天自动更新奖励累计和每日曝光:后台悄悄打开奖励页、账号分析页让 X 自己加载,读完就关(默认关,要你自己打开)
+    rewardAuto: true,     // 每天自动更新奖励累计和每日曝光:后台悄悄打开奖励页、账号分析页让 X 自己加载,读完就关(默认开)
     rewardCard: true,     // 记录「原创内容奖励」页上的进度数字(只在你自己打开那个页面时读),弹窗里显示进度、还差多少、预计几天;并在奖励页/账号分析页本地记录原始响应供排查
     fansBar: true,        // 粉丝列表页顶部显示"已统计 N 位粉丝 / 查看粉丝构成"
     fansLines: "3000,10000,30000,50000,100000",   // 粉丝构成分档线(粉丝数)
@@ -540,6 +540,14 @@
     if (d.getUTCHours() * 60 + d.getUTCMinutes() < 150) return null;
     return dayKey(at - 86400e3);
   }
+  // 每天自动更新:此刻应该已有的最新一天(UTC 02:30 前是前天,之后是昨天)还没记的,返回要去读的页面 ["reward","daily"]
+  function autoNeed(rw, dl, now) {
+    const expect = dayKey(now - 2.5 * 3600e3 - 86400e3);
+    const need = [];
+    if (!rw || !rw.days || (!rw.days[expect] && rewardDayFor(now) !== null)) need.push("reward");
+    if (!dl || !dl.days || !dl.days[expect]) need.push("daily");
+    return need;
+  }
   // 账号分析页的「每日曝光」响应:current_time_series 里 engagement_type 为 Displayed 的就是曝光,is_engaging_user_verified 区分蓝 V;timestamp 是 UTC 日。
   // 整体曝光 = 蓝 V + 非蓝 V。返回 { "YYYY-MM-DD": { t: 整体, v: 蓝V } },没有就返回 null
   function parseOverviewDaily(json) {
@@ -583,7 +591,7 @@
     return { cur: last[1], perDay, spanDays, next, etaDays: next && perDay > 0 ? Math.ceil((next - last[1]) / perDay) : null };
   }
 
-  const api = { parseCount, rewardSummary, rewardDayFor, parseOverviewDaily, rewardDaily, followerEta, FOLLOW_LADDER, pickDomains, tweetDomains, parseCustomDomains, DOMAINS, FLOW_TIERS, flowOf, trendOf, fmtRate, DEFAULTS, mergeSettings, extract, tags, tier, fmt, fmtRatio, ratioOf, engagementOf, shouldDim, deltaFrom, qualityScore, fmtPace, usualViews, statusOf, parseFansLines, fansBandNames, fansSummary, FOLLOW_FILTERS, FOLLOW_SORTS, followsSummary, tweetsSummary };
+  const api = { parseCount, rewardSummary, rewardDayFor, autoNeed, parseOverviewDaily, rewardDaily, followerEta, FOLLOW_LADDER, pickDomains, tweetDomains, parseCustomDomains, DOMAINS, FLOW_TIERS, flowOf, trendOf, fmtRate, DEFAULTS, mergeSettings, extract, tags, tier, fmt, fmtRatio, ratioOf, engagementOf, shouldDim, deltaFrom, qualityScore, fmtPace, usualViews, statusOf, parseFansLines, fansBandNames, fansSummary, FOLLOW_FILTERS, FOLLOW_SORTS, followsSummary, tweetsSummary };
   if (typeof module !== "undefined") module.exports = api;
   else root.FollowerLensParse = api;
 })(typeof window !== "undefined" ? window : globalThis);

@@ -1,7 +1,10 @@
 // 每天自动更新「原创奖励累计」和「账号分析每日曝光」:
 // 插件自己不发任何请求。做法是在后台悄悄打开 X 的这两个页面(不抢焦点),让 X 页面自己加载数据,
 // 内容脚本读完(和你手动打开时读的是同一份)就通知这里,马上把标签页关掉。每个页面最多等 30 秒。
-// 触发:你打开 x.com 的任何页面时,内容脚本发现"今天的数据还没记"才会来叫这里,并且受频率限制(每天最多 4 次、两次至少隔 30 分钟)。
+// 触发:① 你打开 x.com 的任何页面时,内容脚本发现"该有的数据还没记"会来叫这里;② 浏览器开着时,后台每 30 分钟自己查一次(不用你打开 X)。
+// 都受频率限制:每天最多 4 次、两次至少隔 30 分钟。v0.28 起默认开。
+importScripts("parse.js");
+const P = self.FollowerLensParse;
 const URLS = {
   reward: "https://x.com/i/jf/creators/original_content_rewards?fl_auto=1",
   daily: "https://x.com/i/account_analytics?fl_auto=1",
@@ -41,15 +44,39 @@ chrome.runtime.onMessage.addListener((m, sender) => {
     for (const [id, s] of tabs) if (id === sender.tab.id && s.kind === m.kind) setTimeout(() => finish(id), 800);
     return;
   }
-  if (m.type === "fl-auto" && Array.isArray(m.need) && m.need.length) {
-    chrome.storage.local.get(["fl_auto", "fl_settings"], (o) => {
-      if (!o.fl_settings || o.fl_settings.rewardAuto !== true || o.fl_settings.rewardCard === false || o.fl_settings.enabled === false) return;
-      const day = new Date().toISOString().slice(0, 10), a = o.fl_auto && o.fl_auto.day === day ? o.fl_auto : { day, tries: 0, last: 0 };
-      if (running || a.tries >= MAX_TRIES || Date.now() - a.last < MIN_GAP) return;
-      a.tries++; a.last = Date.now();
-      chrome.storage.local.set({ fl_auto: a }, () => run(m.need.filter((k) => k === "reward" || k === "daily")));
-    });
-  }
+  if (m.type === "fl-auto" && Array.isArray(m.need) && m.need.length) tryAuto(m.need);
 });
+
+function tryAuto(need) {
+  chrome.storage.local.get(["fl_auto", "fl_settings"], (o) => {
+    const s = P.mergeSettings(o.fl_settings);
+    if (s.rewardAuto !== true || s.rewardCard === false || s.enabled === false) return;
+    const day = new Date().toISOString().slice(0, 10), a = o.fl_auto && o.fl_auto.day === day ? o.fl_auto : { day, tries: 0, last: 0 };
+    if (running || a.tries >= MAX_TRIES || Date.now() - a.last < MIN_GAP) return;
+    a.tries++; a.last = Date.now();
+    chrome.storage.local.set({ fl_auto: a }, () => run(need.filter((k) => k === "reward" || k === "daily")));
+  });
+}
+
+// 后台定时检查:不用打开 X 也会每天自己读一次
+function checkDue() {
+  chrome.storage.local.get(["fl_reward", "fl_daily"], (o) => {
+    const need = P.autoNeed(o.fl_reward, o.fl_daily, Date.now());
+    if (need.length) tryAuto(need);
+  });
+}
+chrome.alarms.create("fl-auto", { delayInMinutes: 1, periodInMinutes: 30 });
+chrome.alarms.onAlarm.addListener((al) => { if (al.name === "fl-auto") checkDue(); });
+
+// v0.28 起默认开:老用户以前存过「关」(当时的默认值),升级时打开一次;之后你自己再关,就不会被改回来
+function migrate28(cb) {
+  chrome.storage.local.get(["fl_settings", "fl_mig28"], (o) => {
+    if (o.fl_mig28) { if (cb) cb(); return; }
+    const patch = { fl_mig28: 1 };
+    if (o.fl_settings && o.fl_settings.rewardAuto === false) patch.fl_settings = Object.assign({}, o.fl_settings, { rewardAuto: true });
+    chrome.storage.local.set(patch, () => { if (cb) cb(); });
+  });
+}
+chrome.runtime.onInstalled.addListener(() => migrate28());
 
 chrome.tabs.onRemoved.addListener((id) => { if (tabs.has(id)) finish(id); });

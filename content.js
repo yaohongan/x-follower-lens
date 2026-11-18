@@ -250,12 +250,7 @@
     if (Date.now() - autoAsk < 5 * 60e3) return;
     autoAsk = Date.now();
     storage.get(["fl_reward", "fl_daily"]).then((o) => {
-      const now = Date.now();
-      const expect = new Date(now - 2.5 * 3600e3 - 86400e3).toISOString().slice(0, 10);   // 此刻应该已经有的最新一天(UTC 02:30 前是前天,之后是昨天)
-      const rw = o.fl_reward, dl = o.fl_daily;
-      const need = [];
-      if (!rw || !rw.days || (!rw.days[expect] && P.rewardDayFor(now) !== null)) need.push("reward");
-      if (!dl || !dl.days || !dl.days[expect]) need.push("daily");
+      const need = P.autoNeed(o.fl_reward, o.fl_daily, Date.now());
       if (need.length) { try { chrome.runtime.sendMessage({ type: "fl-auto", need }); } catch (_) {} }
     }).catch(() => {});
   }

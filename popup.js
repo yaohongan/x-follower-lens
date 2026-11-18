@@ -4,7 +4,7 @@
   const DOM_KEY = "fl_dom";
   const DEFAULTS = {
     enabled: true, showRatio: false, tierColors: true, hoverCard: true,
-    trackHistory: true, dimLowQuality: true, flow: true, flowFx: true, replyMark: true, replyDim: false, fansBar: true, rewardCard: true, rewardAuto: false, fansAuto: false, fansBtn: true, followsAuto: false, followsBar: true, reviewBtn: true, flowSize: "m", notifyMark: true, notifyLine: 10000, fansLines: "3000,10000,30000,50000,100000", cardBtn: true, avatarFx: true, avatarSpin: false, flowPos: "corner", hideForeign: true, layout: "below", maxTags: 3, debug: false,
+    trackHistory: true, dimLowQuality: true, flow: true, flowFx: true, replyMark: true, replyDim: false, fansBar: true, rewardCard: true, rewardAuto: true, fansAuto: false, fansBtn: true, followsAuto: false, followsBar: true, reviewBtn: true, flowSize: "m", notifyMark: true, notifyLine: 10000, fansLines: "3000,10000,30000,50000,100000", cardBtn: true, avatarFx: true, avatarSpin: false, flowPos: "corner", hideForeign: true, layout: "below", maxTags: 3, debug: false,
     customDomains: "",
     tags: { domain: true, relation: true, bigV: true, farm: true, newAcct: true, oldAcct: true, engaged: true, lowActive: true },
   };
@@ -52,7 +52,7 @@
       const rw = P.rewardSummary(r.fl_reward, now);
       let html = "";
       if (!rw) {
-        html += `<div class="ins"><div class="ins-h"><b>原创奖励进度</b></div><p class="ins-empty">还没有数据。打开一次「原创内容奖励」页面,插件会把累计曝光记下来(只存在你的浏览器里)。想省掉这一步,在下面的设置里打开「每天自动更新」。</p><a class="ins-link" href="https://x.com/i/jf/creators/original_content_rewards" target="_blank" rel="noreferrer">去原创内容奖励页</a></div>`;
+        html += `<div class="ins"><div class="ins-h"><b>原创奖励进度</b></div><p class="ins-empty">还没有数据。打开一次「原创内容奖励」页面,插件会把累计曝光记下来(只存在你的浏览器里)。「每天自动更新」默认开着:只要浏览器开着,插件每天会自己去读一次。</p><a class="ins-link" href="https://x.com/i/jf/creators/original_content_rewards" target="_blank" rel="noreferrer">去原创内容奖励页</a></div>`;
       } else {
         const when = new Date(rw.at); const hh = String(when.getHours()).padStart(2, "0") + ":" + String(when.getMinutes()).padStart(2, "0");
         const sameDay = new Date().toDateString() === when.toDateString();
@@ -71,7 +71,7 @@
 <p class="ins-eta">${eta}</p>
 <div class="bars">${bars}</div><div class="lbs">${lbs}</div>
 ${dailyTable(P.rewardDaily(r.fl_reward, r.fl_daily, now), r.fl_daily, now)}
-<p class="ins-note">「计入奖励」是相邻两天累计数的差(净变化,含到期移出),不是当天新增。奖励累计在你打开奖励页时更新,每日曝光在你打开账号分析页时更新。</p>
+<p class="ins-note">「计入奖励」是相邻两天累计数的差(净变化,含到期移出),不是当天新增。每天北京时间 10:30 后 X 才出前一天的数,插件会自动去读(浏览器要开着),不用你点。</p>
 <a class="ins-link" href="https://x.com/i/jf/creators/original_content_rewards" target="_blank" rel="noreferrer">去更新</a></div>`;
       }
       const me = r.fl_me, hist = r[HIST_KEY] || {};
