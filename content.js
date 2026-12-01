@@ -45,21 +45,22 @@
 
   function init() {
     if (!storage) { settings = P.mergeSettings(); flush(); return; }
-    storage.get([SETTINGS_KEY, HIST_KEY, DOM_KEY, FANS_KEY, FOLLOWS_KEY], (res) => {
+    // 第一性原理:启动时只读马上要用的。粉丝/关注库最多 5MB、粉丝数历史约 2MB,在每个 x.com 页面都整份读出来再解析,
+    // 会白白占主线程几百毫秒(量过:大库比空库首个徽标晚 ~280ms),而绝大多数页面根本用不到。
+    // 所以:粉丝/关注库只在粉丝/关注页(或第一次需要时)才读;历史等页面空闲时再读。
+    const needLists = onListPath();
+    storage.get([SETTINGS_KEY, DOM_KEY].concat(needLists ? [FANS_KEY, FOLLOWS_KEY] : []), (res) => {
       settings = P.mergeSettings(res && res[SETTINGS_KEY]);
-      hist = (res && res[HIST_KEY]) || {};
       const saved = (res && res[DOM_KEY]) || {};
       for (const h in saved) domScores.set(h, { ts: saved[h][0], s: saved[h][1], n: Object.values(saved[h][1]).reduce((a, b) => a + b, 0) });
-      const sf = (res && res[FANS_KEY]) || {};
-      for (const o in sf) fans.set(o, { ts: sf[o].ts || 0, full: !!sf[o].full, vfull: !!sf[o].vfull, rows: new Map(Object.entries(sf[o].rows || {})) });
-      const sg = (res && res[FOLLOWS_KEY]) || {};
-      for (const o in sg) follows.set(o, { ts: sg[o].ts || 0, rows: new Map(Object.entries(sg[o].rows || {})) });
+      if (needLists) buildLists(res);
       applyDebug(); applyHtml();
       flush();
+      setTimeout(() => { try { (window.requestIdleCallback || setTimeout)(loadHist, { timeout: 8000 }); } catch (_) { loadHist(); } }, 1200);   // 页面空闲时才去读,不挤占首屏和滚动
     });
     chrome.storage.onChanged.addListener((changes, area) => {
       if (area !== "local") return;
-      if (changes[HIST_KEY] && changes[HIST_KEY].newValue === undefined) hist = {};  // 弹窗里清除了记录
+      if (changes[HIST_KEY] && changes[HIST_KEY].newValue === undefined) { hist = {}; histPending.clear(); }  // 弹窗里清除了记录
       if (changes[DOM_KEY] && changes[DOM_KEY].newValue === undefined) { domScores.clear(); scheduleRender(); }
       if (changes[FANS_KEY] && changes[FANS_KEY].newValue === undefined) { fans.clear(); scheduleRender(); }
       if (changes[FOLLOWS_KEY] && changes[FOLLOWS_KEY].newValue === undefined) { follows.clear(); scheduleRender(); }
@@ -83,8 +84,55 @@
     scheduleRender();
   }
 
+  // ---- 粉丝/关注库:按需读 ----
+  let listsLoaded = false, listsP = null;
+  const onListPath = () => /\/(?:followers|verified_followers|following|followers_you_follow)\/?$/i.test(location.pathname);
+  function buildLists(res) {
+    const sf = (res && res[FANS_KEY]) || {};
+    for (const o in sf) if (!fans.has(o)) fans.set(o, { ts: sf[o].ts || 0, full: !!sf[o].full, vfull: !!sf[o].vfull, rows: new Map(Object.entries(sf[o].rows || {})) });
+    const sg = (res && res[FOLLOWS_KEY]) || {};
+    for (const o in sg) if (!follows.has(o)) follows.set(o, { ts: sg[o].ts || 0, rows: new Map(Object.entries(sg[o].rows || {})) });
+    listsLoaded = true;
+  }
+  function ensureLists() {
+    if (listsLoaded) return Promise.resolve();
+    if (!listsP) listsP = (storage ? storage.get([FANS_KEY, FOLLOWS_KEY]) : Promise.resolve({})).then((res) => { buildLists(res); scheduleRender(); }).catch(() => { listsLoaded = true; });
+    return listsP;
+  }
+  // ---- 粉丝数历史:空闲时读;读到之前新记的点先放在 histPending,读到后并进去 ----
+  let histLoaded = false, histP = null;
+  const histPending = new Map();
+  const mergePoint = (h, p) => {
+    const arr = hist[h] || (hist[h] = []);
+    const last = arr[arr.length - 1];
+    if (last && p[0] - last[0] < HIST_MIN_GAP) return;
+    arr.push(p);
+    if (arr.length > HIST_MAX_POINTS) arr.shift();
+    histDirty = true;
+  };
+  function loadHist() {
+    if (histLoaded) return Promise.resolve();
+    if (!histP) histP = (storage ? storage.get(HIST_KEY) : Promise.resolve({})).then((res) => {
+      hist = (res && res[HIST_KEY]) || {};
+      histLoaded = true;
+      for (const [h, p] of histPending) mergePoint(h, p);
+      histPending.clear();
+      if (histDirty) scheduleSave();
+    }).catch(() => { histLoaded = true; });
+    return histP;
+  }
+  let lastHistSave = 0;
+  const HIST_SAVE_GAP = 120000;   // 整份历史约 2MB:每次保存都要序列化+写盘,还会广播给所有 x.com 标签页,所以最多 2 分钟一次(切走/关闭页面时会立刻存)
+
   function recordHistory(u, now) {
     if (!settings.trackHistory) return;
+    if (!histLoaded) {
+      const p = histPending.get(u.handle);
+      if (p && now - p[0] < HIST_MIN_GAP) return;
+      histPending.set(u.handle, [now, u.followers]);
+      histDirty = true;
+      return;
+    }
     const arr = hist[u.handle] || (hist[u.handle] = []);
     const last = arr[arr.length - 1];
     if (last && now - last[0] < HIST_MIN_GAP) return;
@@ -94,11 +142,12 @@
   }
 
   let saveTimer = null;
-  function doSave() {
+  function doSave(force) {
     saveTimer = null;
     const out = {};
-    if (histDirty) {
-      histDirty = false;
+    if (histDirty && !histLoaded) { loadHist(); }
+    else if (histDirty && (force || Date.now() - lastHistSave >= HIST_SAVE_GAP)) {
+      histDirty = false; lastHistSave = Date.now();
       const handles = Object.keys(hist);
       if (handles.length > HIST_MAX_USERS) {
         handles
@@ -115,14 +164,14 @@
       for (const [h, v] of rows) obj[h] = [v.ts, v.s];
       out[DOM_KEY] = obj;
     }
-    if (fansDirty) {
+    if (fansDirty && listsLoaded) {
       fansDirty = false;
       const owners = [...fans.entries()].sort((a, b) => b[1].ts - a[1].ts).slice(0, FANS_MAX_OWNERS);
       const obj = {};
       for (const [o, v] of owners) obj[o] = { ts: v.ts, full: v.full ? 1 : 0, vfull: v.vfull ? 1 : 0, rows: Object.fromEntries(v.rows) };
       out[FANS_KEY] = obj;
     }
-    if (followsDirty) {
+    if (followsDirty && listsLoaded) {
       followsDirty = false;
       const owners = [...follows.entries()].sort((a, b) => b[1].ts - a[1].ts).slice(0, FOLLOWS_MAX_OWNERS);
       const obj = {};
@@ -131,6 +180,7 @@
     }
     // 每个键单独存:chrome.storage 有总量上限(约 10MB),一个键存不进去不能连累其它键(比如历史记录)
     if (storage) for (const k of Object.keys(out)) { try { storage.set({ [k]: out[k] }, () => void chrome.runtime.lastError); } catch (_) {} }
+    if (histDirty && histLoaded) scheduleSave();   // 历史还没到保存时间:过会儿再来
   }
   // 平时 20 秒才存一次(整份历史序列化不小,滚动时别频繁存);页面切到后台或关闭时立刻存,不丢数据
   function scheduleSave() {
@@ -138,7 +188,8 @@
     saveTimer = setTimeout(doSave, 20000);
   }
   function flushSave() {
-    if (saveTimer) { clearTimeout(saveTimer); doSave(); }
+    if (saveTimer) { clearTimeout(saveTimer); doSave(true); }
+    else if (histDirty && histLoaded) doSave(true);
   }
   document.addEventListener("visibilitychange", () => { if (document.hidden) flushSave(); });
   window.addEventListener("pagehide", flushSave);
@@ -157,6 +208,7 @@
   function enqueue(body, op) {
     // 总开关关着:数据包直接丢掉,不解析、不记录历史、不排队。这样关掉总开关就能干净地对比"有没有这个插件"
     if (!settings.enabled) return;
+    if (!listsLoaded && (op === "Followers" || op === "BlueVerifiedFollowers" || op === "Following")) { ensureLists().then(() => enqueue(body, op)); return; }
     queue.push({ body, op });
     if (!draining) { draining = true; setTimeout(drain, 0); }
   }
@@ -1098,6 +1150,7 @@
     const owner = settings.fansBar && settings.enabled ? fansOwner() : null;
     const tabs = owner && document.querySelector('[data-testid="primaryColumn"] [role="tablist"]');
     if (!tabs) { if (old) old.remove(); return; }
+    if (!listsLoaded) { ensureLists(); return; }
     const rec = fans.get(owner), vpage = onVerifiedPage();
     let n = rec ? rec.rows.size : 0;
     if (vpage && rec) { n = 0; for (const v of rec.rows.values()) if (v[4]) n++; }
@@ -1207,6 +1260,7 @@
     const owner = settings.followsBar && settings.enabled ? followsOwner() : null;
     const tabs = owner && document.querySelector('[data-testid="primaryColumn"] [role="tablist"]');
     if (!tabs) { if (old) old.remove(); return; }
+    if (!listsLoaded) { ensureLists(); return; }
     const rec = follows.get(owner), n = rec ? rec.rows.size : 0, u = users.get(owner), total = u ? u.following : 0;
     const st = autoStatus("follows", owner, n, total);
     const text = st && auto.running ? st : (n ? `📋 已统计 ${n.toLocaleString()}${total ? ` / ${total.toLocaleString()}` : ""} 位关注的人` : "📋 往下滚动关注列表,边看边统计") + (st ? " · " + st : "");
@@ -1369,7 +1423,7 @@
     box.append(foot);
   }
 
-  function flushSaveNow() { if (saveTimer) clearTimeout(saveTimer); saveTimer = null; doSave(); }
+  function flushSaveNow() { if (saveTimer) clearTimeout(saveTimer); saveTimer = null; doSave(true); }
 
   // ---------- 账号名片(个人主页上的「生成名片」)----------
   const RESERVED = new Set(["home", "explore", "notifications", "messages", "i", "settings", "search", "compose", "login", "signup", "tos", "privacy", "intent", "share", "hashtag", "jobs", "lists", "bookmarks", "communities", "premium", "verified-orgs-signup"]);
@@ -1429,7 +1483,7 @@
   }
 
   // 头像:大图(400x400)在 X 的图片服务器上第一次请求要现场缩放,有时要好几秒。
-  // 所以:先等大图 3.5 秒;还没到就先用页面上已经显示着的小图(浏览器里已缓存);大图后面到了,再通过 onBetter 换上去重画
+  // 所以:只等大图 0.45 秒;还没到就先用页面上已经显示着的小图(浏览器里已缓存),立刻画出来;大图后面到了,再通过 onBetter 换上去重画
   function imgLoad(src, ms) {
     return new Promise((resolve) => {
       if (!src) return resolve(null);
@@ -1449,7 +1503,7 @@
     const bigSrc = (u && u.avatar && u.avatar.replace(/_(normal|bigger|200x200|reasonably_small|mini|x96)(\.[a-z]+)$/i, "_400x400$2")) || big;
     if (!bigSrc) return null;
     const bigP = imgLoad(bigSrc, 20000);
-    const first = await Promise.race([bigP, new Promise((r) => setTimeout(() => r(null), 3500))]);
+    const first = await Promise.race([bigP, new Promise((r) => setTimeout(() => r(null), 450))]);
     if (first) return first;
     const fallback = small && small !== bigSrc ? await imgLoad(small, 3000) : null;
     if (fallback) { bigP.then((b) => { if (b && onBetter) onBetter(b); }); return fallback; }
@@ -1641,6 +1695,7 @@
     if (u.createdAt) rows.push(["注册", accountAge(u.createdAt, now)]);
     rows.push(["互动率", er === null ? `<span class="dim">样本不足(需浏览量合计 ≥ 2000)</span>` : `${(er * 100).toFixed(2)}%`]);
     if (settings.trackHistory) {
+      if (!histLoaded) loadHist();
       const d = P.deltaFrom(hist[handle], u.followers, now);
       if (d) {
         const sign = d.diff > 0 ? "+" : d.diff < 0 ? "" : "±";

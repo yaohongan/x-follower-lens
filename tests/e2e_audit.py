@@ -37,7 +37,7 @@ with sync_playwright() as p:
     pg.wait_for_function("document.querySelector('#fl-card-modal .fl-card-themes button')",timeout=9000); dt=time.time()-t0
     PX="(([x,y])=>{const c=document.querySelector('#fl-card-modal canvas'),g=c.getContext('2d');const d=g.getImageData(2*x,2*y,1,1).data;return [d[0],d[1],d[2]]})"
     px=pg.evaluate(PX,[144,140]); msg=pg.evaluate("document.querySelector('#fl-card-modal .fl-card-msg').textContent")
-    check("大头像迟迟不到:约 3.5 秒就用页面上的小图画出名片(不卡 7 秒、不是首字母灰底)",3<dt<6 and px!=[71,85,105] and msg=="",(round(dt,1),px,msg))
+    check("大头像迟迟不到:不到 1.5 秒就用页面上的小图画出名片(不卡、不是首字母灰底)",0.3<dt<1.5 and px!=[71,85,105] and msg=="",(round(dt,1),px,msg))
     for r in held: r.fulfill(status=200,content_type="image/png",body=ORANGE,headers={"access-control-allow-origin":"*"})   # 大图终于到了
     pg.wait_for_timeout(1500)
     px2=pg.evaluate(PX,[144,140]); check("大图终于到了:自动换上并重画,头像仍然是图片颜色",px2!=[71,85,105],px2)
