@@ -1,5 +1,7 @@
 (() => {
   const P = window.FollowerLensParse;
+  // 节奏系数:只有自动化测试的假页面会在 <html> 上打 data-fl-test-fast 标记,把自动加载、定时保存的等待缩到十分之一;真实的 X 页面没有这个标记
+  const PACE = () => (document.documentElement.hasAttribute("data-fl-test-fast") ? 0.1 : 1);
   const SETTINGS_KEY = "fl_settings";
   const HIST_KEY = "fl_hist";
   const DOM_KEY = "fl_dom";
@@ -33,7 +35,6 @@
   const tweetInfo = new Map();  // 推文 id -> { views, createdAt, author }(浏览量取最新一次)
   let settings = null;          // 读完存储后才渲染
   let settingsVer = 0;
-  let hist = {};
   const domScores = new Map();   // handle -> { n: 命中总数, ts: 最后更新时间, s: { 方向key: 命中的推文条数 } }
   let domDirty = false;
   let histDirty = false;
@@ -48,22 +49,19 @@
     // 第一性原理:启动时只读马上要用的。粉丝/关注库最多 5MB、粉丝数历史约 2MB,在每个 x.com 页面都整份读出来再解析,
     // 会白白占主线程几百毫秒(量过:大库比空库首个徽标晚 ~280ms),而绝大多数页面根本用不到。
     // 所以:粉丝/关注库只在粉丝/关注页(或第一次需要时)才读;历史等页面空闲时再读。
-    const needLists = onListPath();
-    storage.get([SETTINGS_KEY, DOM_KEY].concat(needLists ? [FANS_KEY, FOLLOWS_KEY] : []), (res) => {
+    // v0.30 起:粉丝/关注库和粉丝数历史放在扩展自己的 IndexedDB(后台脚本管),按需按条读写,不再整份进出 chrome.storage
+    if (onListPath()) ensureLists();
+    storage.get([SETTINGS_KEY, DOM_KEY], (res) => {
       settings = P.mergeSettings(res && res[SETTINGS_KEY]);
       const saved = (res && res[DOM_KEY]) || {};
       for (const h in saved) domScores.set(h, { ts: saved[h][0], s: saved[h][1], n: Object.values(saved[h][1]).reduce((a, b) => a + b, 0) });
-      if (needLists) buildLists(res);
       applyDebug(); applyHtml();
       flush();
-      setTimeout(() => { try { (window.requestIdleCallback || setTimeout)(loadHist, { timeout: 8000 }); } catch (_) { loadHist(); } }, 1200);   // 页面空闲时才去读,不挤占首屏和滚动
     });
     chrome.storage.onChanged.addListener((changes, area) => {
       if (area !== "local") return;
-      if (changes[HIST_KEY] && changes[HIST_KEY].newValue === undefined) { hist = {}; histPending.clear(); }  // 弹窗里清除了记录
+      if (changes.fl_cleared) { histPending.clear(); histSent.clear(); histCache.clear(); fans.clear(); follows.clear(); scheduleRender(); }  // 弹窗里清除了记录
       if (changes[DOM_KEY] && changes[DOM_KEY].newValue === undefined) { domScores.clear(); scheduleRender(); }
-      if (changes[FANS_KEY] && changes[FANS_KEY].newValue === undefined) { fans.clear(); scheduleRender(); }
-      if (changes[FOLLOWS_KEY] && changes[FOLLOWS_KEY].newValue === undefined) { follows.clear(); scheduleRender(); }
       if (!changes[SETTINGS_KEY]) return;
       settings = P.mergeSettings(changes[SETTINGS_KEY].newValue);
       settingsVer++;
@@ -84,85 +82,112 @@
     scheduleRender();
   }
 
+  // ---- 和后台仓库(IndexedDB)通信 ----
+  const dbCall = (m) => new Promise((res) => { try { chrome.runtime.sendMessage(m, (r) => { void chrome.runtime.lastError; res(r); }); } catch (_) { res(null); } });
+
   // ---- 粉丝/关注库:按需读 ----
   let listsLoaded = false, listsP = null;
   const onListPath = () => /\/(?:followers|verified_followers|following|followers_you_follow)\/?$/i.test(location.pathname);
   function buildLists(res) {
-    const sf = (res && res[FANS_KEY]) || {};
+    const sf = (res && res.fans) || {};
     for (const o in sf) if (!fans.has(o)) fans.set(o, { ts: sf[o].ts || 0, full: !!sf[o].full, vfull: !!sf[o].vfull, rows: new Map(Object.entries(sf[o].rows || {})) });
-    const sg = (res && res[FOLLOWS_KEY]) || {};
+    const sg = (res && res.follows) || {};
     for (const o in sg) if (!follows.has(o)) follows.set(o, { ts: sg[o].ts || 0, rows: new Map(Object.entries(sg[o].rows || {})) });
     listsLoaded = true;
   }
   function ensureLists() {
     if (listsLoaded) return Promise.resolve();
-    if (!listsP) listsP = (storage ? storage.get([FANS_KEY, FOLLOWS_KEY]) : Promise.resolve({})).then((res) => { buildLists(res); scheduleRender(); }).catch(() => { listsLoaded = true; });
+    if (!listsP) listsP = dbCall({ type: "db-lists" }).then((res) => { buildLists(res); scheduleRender(); }).catch(() => { listsLoaded = true; });
     return listsP;
   }
-  // ---- 粉丝数历史:空闲时读;读到之前新记的点先放在 histPending,读到后并进去 ----
-  let histLoaded = false, histP = null;
-  const histPending = new Map();
-  const mergePoint = (h, p) => {
-    const arr = hist[h] || (hist[h] = []);
-    const last = arr[arr.length - 1];
-    if (last && p[0] - last[0] < HIST_MIN_GAP) return;
-    arr.push(p);
-    if (arr.length > HIST_MAX_POINTS) arr.shift();
-    histDirty = true;
-  };
-  function loadHist() {
-    if (histLoaded) return Promise.resolve();
-    if (!histP) histP = (storage ? storage.get(HIST_KEY) : Promise.resolve({})).then((res) => {
-      const raw = (res && res[HIST_KEY]) || {};
-      hist = {};
-      for (const h in raw) { const a = P.decHist(raw[h]); if (a.length) hist[h] = a; }
-      histLoaded = true;
-      for (const [h, p] of histPending) mergePoint(h, p);
-      histPending.clear();
-      if (histDirty) scheduleSave();
-    }).catch(() => { histLoaded = true; });
-    return histP;
+  // ---- 回复机会雷达 + 回复复盘 ----
+  const radarHits = new Map();     // 推文 id -> { score, at }:标过 🎯 的帖子(你回复时用来判断「是不是按雷达回的」)
+  const myReplyIds = new Set();    // 你近 14 天发出的回复 id(再刷到时更新浏览量)
+  const replyViewQ = new Map();
+  dbCall({ type: "db-reply-ids" }).then((ids) => { if (Array.isArray(ids)) ids.forEach((id) => myReplyIds.add(id)); });
+  function decorateRadar(article) {
+    const id = tweetIdOf(article);
+    const info = id && tweetInfo.get(id);
+    const author = info && users.get(info.author);
+    let r = null;
+    if (settings.radar && info && author) {
+      const rate = info.views / Math.max(1 / 60, (Date.now() - new Date(info.createdAt).getTime()) / 3600e3);
+      const tr = P.trendOf(info.obs, rate);
+      const want = String(settings.radarDomains || "").split(",").map((s) => s.trim()).filter(Boolean);
+      r = P.radarOf(info, author, Date.now(), {
+        window: Number(settings.radarWindow) || 60, minFollowers: Number(settings.radarMinFollowers) || 0,
+        me: meLast ? meLast.toLowerCase() : "", domains: want, trendUp: !!(tr && tr.dir === "up"),
+        authorDomains: P.pickDomains(author.bio, (domScores.get(info.author) || {}).s, settings.customDomains),
+      });
+    }
+    const on = !!(r && r.hot);
+    article.classList.toggle("fl-radar", on);
+    let pill = article.querySelector(".fl-rd");
+    if (!on) { if (pill) pill.remove(); return; }
+    radarHits.set(id, { score: r.score, at: Date.now() });
+    const tip = "回复机会:" + r.why.join(" · ") + "。早点去回复,被作者和他的粉丝看到的机会更大(回复不计入奖励曝光,但能带来关注)";
+    const host = article.querySelector('[data-testid="User-Name"] .fl-badge') || article.querySelector(".fl-badge");
+    if (!host) return;
+    if (!pill || pill.parentElement !== host) { if (pill) pill.remove(); pill = document.createElement("span"); pill.className = "fl-rd"; pill.textContent = "🎯 抢回复"; host.append(pill); }
+    if (pill.title !== tip) pill.title = tip;
   }
+  // 你发出了一条回复:记下回的是谁、那条帖子当时有没有被雷达标 🎯(之后再刷到这条回复时,会补上它被看了多少次)
+  function noteMyTweet(json) {
+    let tw = null;
+    (function walk(n) { if (!n || typeof n !== "object" || tw) return; if (Array.isArray(n)) { n.forEach(walk); return; } if (n.__typename === "Tweet" && n.rest_id && n.legacy) { tw = n; return; } for (const k in n) walk(n[k]); })(json);
+    const lg = tw && tw.legacy;
+    if (!lg || !lg.in_reply_to_status_id_str) return;
+    const parent = lg.in_reply_to_status_id_str, hit = radarHits.get(parent), pinfo = tweetInfo.get(parent), pa = pinfo && users.get(pinfo.author);
+    const rec = { id: tw.rest_id, parent, parentAuthor: String(lg.in_reply_to_screen_name || (pinfo && pinfo.author) || "").toLowerCase(), parentFollowers: pa ? pa.followers : 0,
+      radar: hit ? 1 : 0, score: hit ? hit.score : 0, at: Date.now(), views: 0, text: String(lg.full_text || "").replace(/^(@\w+\s+)+/, "").slice(0, 40) };
+    myReplyIds.add(rec.id);
+    dbCall({ type: "db-reply-put", rec });
+  }
+
+  // ---- 粉丝数历史:新见到的点攒着,一两分钟交给后台一次(后台按账号逐条追加);悬停卡要用时再按账号去取 ----
+  const histPending = new Map();   // 还没交给后台的点:handle -> [时间, 粉丝数]
+  const histSent = new Map();      // 这个页面里已经交过的点(6 小时内同一个账号不再交)
+  const histCache = new Map();     // 悬停卡要用的历史:handle -> 数组;null = 正在取
   let lastHistSave = 0;
-  const HIST_SAVE_GAP = 120000;   // 整份历史约 2MB:每次保存都要序列化+写盘,还会广播给所有 x.com 标签页,所以最多 2 分钟一次(切走/关闭页面时会立刻存)
+  const HIST_SAVE_GAP = 15000;   // 每次只交新增的几个点,很便宜:攒十几秒就交,不指望关页面那一刻(那时发给后台的消息常常送不到)
 
   function recordHistory(u, now) {
     if (!settings.trackHistory) return;
-    if (!histLoaded) {
-      const p = histPending.get(u.handle);
-      if (p && now - p[0] < HIST_MIN_GAP) return;
-      histPending.set(u.handle, [now, u.followers]);
-      histDirty = true;
-      return;
-    }
-    const arr = hist[u.handle] || (hist[u.handle] = []);
-    const last = arr[arr.length - 1];
-    if (last && now - last[0] < HIST_MIN_GAP) return;
-    arr.push([now, u.followers]);
-    if (arr.length > HIST_MAX_POINTS) arr.shift();
+    const p = histPending.get(u.handle) || histSent.get(u.handle);
+    if (p && now - p[0] < HIST_MIN_GAP) return;
+    histPending.set(u.handle, [now, u.followers]);
     histDirty = true;
+  }
+  function flushHist() {
+    histDirty = false; lastHistSave = Date.now();
+    if (!histPending.size) return;
+    const points = [];
+    for (const [h, p] of histPending) {
+      points.push([h, p[0], p[1]]);
+      histSent.set(h, p);
+      const c = histCache.get(h);
+      if (c) { const last = c[c.length - 1]; if (!last || p[0] - last[0] >= HIST_MIN_GAP) c.push(p); }
+    }
+    histPending.clear();
+    dbCall({ type: "db-hist-append", points });
+  }
+  function histFor(handle) {
+    if (histCache.has(handle)) return histCache.get(handle);
+    histCache.set(handle, null);
+    dbCall({ type: "db-hist-get", handles: [handle] }).then((r) => {
+      histCache.set(handle, (r && r[handle]) || []);
+      if (tipBadge && tipBadge.isConnected && tipBadge.dataset.flHandle === handle && tip && tip.style.display !== "none") showTip(tipBadge);   // 悬停卡还开着:补上「近 7 天变化」
+    });
+    return null;
   }
 
   let saveTimer = null;
   function doSave(force) {
     saveTimer = null;
     const out = {};
-    if (histDirty && !histLoaded) { loadHist(); }
-    else if (histDirty && (force || Date.now() - lastHistSave >= HIST_SAVE_GAP)) {
-      histDirty = false; lastHistSave = Date.now();
-      const handles = Object.keys(hist);
-      if (handles.length > HIST_MAX_USERS) {
-        handles
-          .sort((a, b) => hist[a][hist[a].length - 1][0] - hist[b][hist[b].length - 1][0])
-          .slice(0, handles.length - HIST_MAX_USERS)
-          .forEach((h) => delete hist[h]);
-      }
-      const enc = {};
-      for (const h in hist) enc[h] = P.encHist(hist[h]);
-      out[HIST_KEY] = enc;
-      // 弹窗只需要两样:记了多少个账号、你自己那一条。单独存一个很小的键,弹窗就不用去读整份历史
-      const meKey = meLast && Object.keys(hist).find((k) => k.toLowerCase() === meLast.toLowerCase());
-      out.fl_meta = { n: Object.keys(hist).length, me: meLast || "", meHist: meKey ? hist[meKey] : [], at: Date.now() };
+    if (histDirty && (force || Date.now() - lastHistSave >= HIST_SAVE_GAP * PACE())) {
+      flushHist();
+      if (replyViewQ.size) { dbCall({ type: "db-reply-views", list: [...replyViewQ].map(([id, views]) => ({ id, views })) }); replyViewQ.clear(); }
     }
     if (domDirty) {
       domDirty = false;
@@ -173,30 +198,26 @@
     }
     if (fansDirty && listsLoaded) {
       fansDirty = false;
-      const owners = [...fans.entries()].sort((a, b) => b[1].ts - a[1].ts).slice(0, FANS_MAX_OWNERS);
-      const obj = {};
-      for (const [o, v] of owners) obj[o] = { ts: v.ts, full: v.full ? 1 : 0, vfull: v.vfull ? 1 : 0, rows: Object.fromEntries(v.rows) };
-      out[FANS_KEY] = obj;
+      for (const [o, v] of [...fans.entries()].sort((a, b) => b[1].ts - a[1].ts).slice(0, FANS_MAX_OWNERS))
+        dbCall({ type: "db-list-put", store: "fans", owner: o, value: { ts: v.ts, full: v.full ? 1 : 0, vfull: v.vfull ? 1 : 0, rows: Object.fromEntries(v.rows) } });
     }
     if (followsDirty && listsLoaded) {
       followsDirty = false;
-      const owners = [...follows.entries()].sort((a, b) => b[1].ts - a[1].ts).slice(0, FOLLOWS_MAX_OWNERS);
-      const obj = {};
-      for (const [o, v] of owners) obj[o] = { ts: v.ts, rows: Object.fromEntries(v.rows) };
-      out[FOLLOWS_KEY] = obj;
+      for (const [o, v] of [...follows.entries()].sort((a, b) => b[1].ts - a[1].ts).slice(0, FOLLOWS_MAX_OWNERS))
+        dbCall({ type: "db-list-put", store: "follows", owner: o, value: { ts: v.ts, rows: Object.fromEntries(v.rows) } });
     }
     // 每个键单独存:chrome.storage 有总量上限(约 10MB),一个键存不进去不能连累其它键(比如历史记录)
     if (storage) for (const k of Object.keys(out)) { try { storage.set({ [k]: out[k] }, () => void chrome.runtime.lastError); } catch (_) {} }
-    if (histDirty && histLoaded) scheduleSave();   // 历史还没到保存时间:过会儿再来
+    if (histDirty) scheduleSave();   // 历史还没到保存时间:过会儿再来
   }
   // 平时 20 秒才存一次(整份历史序列化不小,滚动时别频繁存);页面切到后台或关闭时立刻存,不丢数据
   function scheduleSave() {
     if (!storage || saveTimer) return;
-    saveTimer = setTimeout(doSave, 20000);
+    saveTimer = setTimeout(doSave, 20000 * PACE());
   }
   function flushSave() {
     if (saveTimer) { clearTimeout(saveTimer); doSave(true); }
-    else if (histDirty && histLoaded) doSave(true);
+    else if (histDirty) doSave(true);
   }
   document.addEventListener("visibilitychange", () => { if (document.hidden) flushSave(); });
   window.addEventListener("pagehide", flushSave);
@@ -345,6 +366,7 @@
     try { json = JSON.parse(body); } catch (_) { return; }
     const { users: us, tweets } = P.extract(json);
     const now = Date.now();
+    if (op === "CreateTweet") noteMyTweet(json);
     if (op && /^(BlueVerified)?Followers$/.test(op)) captureFans(us, now, op);
     else if (op === "Following") captureFollows(us, now);
     else if (op === "NotificationsTimeline") captureNotifs(json);
@@ -360,7 +382,8 @@
         obs.push({ views: t.views, at: Date.now() });
         if (obs.length > 8) obs.shift();
       }
-      tweetInfo.set(t.id, { views: t.views, createdAt: t.createdAt, author: t.author, obs });
+      tweetInfo.set(t.id, { views: t.views, createdAt: t.createdAt, author: t.author, obs, replies: t.replies, replyTo: t.replyTo });
+      if (myReplyIds.has(t.id) && t.views > 0) { replyViewQ.set(t.id, t.views); histDirty = true; scheduleSave(); }   // 你自己的回复又刷到了:更新它被看了多少次
       let ai = authorTweets.get(t.author);
       if (!ai) authorTweets.set(t.author, (ai = new Map()));
       ai.set(t.id, { id: t.id, views: t.views, createdAt: t.createdAt, inter: t.interactions, text: t.text ? t.text.replace(/https?:\/\/\S+/g, "").replace(/\s+/g, " ").trim().slice(0, 48) : "" });
@@ -1108,9 +1131,9 @@
         const c0 = pkt.count, r0 = rlCount;
         // 直接滚到页面最底(在真实页面上量过:对最后一个 UserCell 做 scrollIntoView 没用,X 的列表是虚拟化的,滚到底才会触发下一页)
         window.scrollTo(0, document.documentElement.scrollHeight);
-        await sleep(1200 + Math.random() * 800);
+        await sleep((1200 + Math.random() * 800) * PACE());
         let waited = 0;
-        while (pkt.count === c0 && rlCount === r0 && waited < 6000 && !auto.stop && ownerOf() === owner) { await sleep(300); waited += 300; }
+        while (pkt.count === c0 && rlCount === r0 && waited < 6000 * PACE() && !auto.stop && ownerOf() === owner) { await sleep(300 * PACE()); waited += 300 * PACE(); }
         updateOverlay(size(), total(), kind, rate[opName] && rate[opName].remaining, rate[opName] && rate[opName].limit);
         scheduleRender();
         if (pkt.count === c0) {
@@ -1263,7 +1286,7 @@
         const csv = "\ufeffhandle,粉丝数,关注数,注册时间,认证\n" + rows.map(([hd, r]) => `${hd},${r[0]},${r[1]},${r[2] ? new Date(r[2]).toISOString().slice(0, 10) : ""},${r[4] ? "是" : ""}`).join("\n");
         const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([csv], { type: "text/csv" })); a.download = `fans-${owner}.csv`; document.body.append(a); a.click(); a.remove();
       }));
-      foot.append(mk("清除这个账号的统计", () => { fans.delete(owner); fansDirty = true; flushSaveNow(); closeFans(); scheduleRender(); }, "ghost"));
+      foot.append(mk("清除这个账号的统计", () => { fans.delete(owner); dbCall({ type: "db-list-del", store: "fans", owner }); fansDirty = true; flushSaveNow(); closeFans(); scheduleRender(); }, "ghost"));
     }
     if (rec && rec.full && fansOwner() === owner && !onVerifiedPage()) foot.append(mk("重新完整分析", () => { rec.full = false; fansDirty = true; flushSaveNow(); closeFans(); runAuto("fans", owner, { openPanel: true }); }, "ghost"));
     foot.append(mk("关闭", closeFans, "ghost"));
@@ -1358,7 +1381,7 @@
     const foot = h("div", "fl-fans-foot");
     const mk = (txt, fn, cls) => { const b = h("button", cls || "", txt); b.type = "button"; b.addEventListener("click", fn); return b; };
     foot.append(mk("导出当前筛选 CSV", () => downloadCsv(`follows-${owner}.csv`, ["handle,粉丝数,关注数,注册时间,是否关注你", ...cur().map(([hd, r]) => [hd, r[0], r[1], r[2] ? new Date(r[2]).toISOString().slice(0, 10) : "", r[4] ? "是" : "否"].map(csvCell).join(","))])));
-    foot.append(mk("清除这个账号的统计", () => { follows.delete(owner); followsDirty = true; flushSaveNow(); closeFans(); scheduleRender(); }, "ghost"));
+    foot.append(mk("清除这个账号的统计", () => { follows.delete(owner); dbCall({ type: "db-list-del", store: "follows", owner }); followsDirty = true; flushSaveNow(); closeFans(); scheduleRender(); }, "ghost"));
     foot.append(mk("关闭", closeFans, "ghost"));
     box.append(foot);
   }
@@ -1626,6 +1649,7 @@
     arts.forEach(decorateFlow);
     for (const a of arts) { const un = a.querySelector('[data-testid="User-Name"]'); if (un) decorateTweet(un); }
     arts.forEach(decorateAvatar);
+    arts.forEach(decorateRadar);
     document.querySelectorAll('[data-testid="UserCell"]').forEach((cell) => {
       const nameBlock = cell.querySelector('[dir="ltr"]')?.closest("div");
       decorateCell(cell, nameBlock && nameBlock.parentElement);
@@ -1719,8 +1743,7 @@
     if (u.createdAt) rows.push(["注册", accountAge(u.createdAt, now)]);
     rows.push(["互动率", er === null ? `<span class="dim">样本不足(需浏览量合计 ≥ 2000)</span>` : `${(er * 100).toFixed(2)}%`]);
     if (settings.trackHistory) {
-      if (!histLoaded) loadHist();
-      const d = P.deltaFrom(hist[handle], u.followers, now);
+      const d = P.deltaFrom(histFor(handle), u.followers, now);
       if (d) {
         const sign = d.diff > 0 ? "+" : d.diff < 0 ? "" : "±";
         const cls = d.diff > 0 ? "up" : d.diff < 0 ? "down" : "";
@@ -1762,7 +1785,9 @@
     tip.style.top = top + "px";
   }
 
+  let tipBadge = null;
   function showTip(badge) {
+    tipBadge = badge;
     if (!settings || !settings.hoverCard) return;
     placeTip(badge, tipHtml(badge.dataset.flHandle));
   }

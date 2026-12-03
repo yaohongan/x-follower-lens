@@ -3,7 +3,7 @@
 // 内容脚本读完(和你手动打开时读的是同一份)就通知这里,马上把标签页关掉。每个页面最多等 30 秒。
 // 触发:① 你打开 x.com 的任何页面时,内容脚本发现"该有的数据还没记"会来叫这里;② 浏览器开着时,后台每 30 分钟自己查一次(不用你打开 X)。
 // 都受频率限制:每天最多 4 次、两次至少隔 30 分钟。v0.28 起默认开。
-importScripts("parse.js");
+importScripts("parse.js", "store.js");
 const P = self.FollowerLensParse;
 const URLS = {
   reward: "https://x.com/i/jf/creators/original_content_rewards?fl_auto=1",
@@ -39,7 +39,12 @@ async function run(need) {
 }
 
 let lastManual = 0;
-chrome.runtime.onMessage.addListener((m, sender) => {
+chrome.runtime.onMessage.addListener((m, sender, sendResponse) => {
+  // 大数据仓库(IndexedDB)的读写
+  if (m && typeof m.type === "string" && m.type.startsWith("db-")) {
+    self.FollowerLensStore.handle(m).then((r) => sendResponse(r), () => sendResponse(null));
+    return true;
+  }
   // 弹窗里点「刷新」:马上去读一次(不占每天 4 次的自动额度;2 分钟内只认一次,防止连点)
   if (m && m.type === "fl-refresh" && !sender.tab) {
     if (running || Date.now() - lastManual < 120000) return;
@@ -73,7 +78,8 @@ function checkDue() {
     if (need.length) tryAuto(need);
   });
 }
-chrome.alarms.create("fl-auto", { delayInMinutes: 1, periodInMinutes: 30 });
+// 只在还没有这个定时器时才建:后台脚本每次被唤醒都会重跑这里,直接 create 会把下次触发时间一直往后推
+chrome.alarms.get("fl-auto", (a) => { if (!a) chrome.alarms.create("fl-auto", { delayInMinutes: 1, periodInMinutes: 30 }); });
 chrome.alarms.onAlarm.addListener((al) => { if (al.name === "fl-auto") checkDue(); });
 
 // v0.28 起默认开:老用户以前存过「关」(当时的默认值),升级时打开一次;之后你自己再关,就不会被改回来
@@ -85,6 +91,6 @@ function migrate28(cb) {
     chrome.storage.local.set(patch, () => { if (cb) cb(); });
   });
 }
-chrome.runtime.onInstalled.addListener(() => migrate28());
+chrome.runtime.onInstalled.addListener(() => { migrate28(); self.FollowerLensStore.migrate(); });
 
 chrome.tabs.onRemoved.addListener((id) => { if (tabs.has(id)) finish(id); });

@@ -5,7 +5,7 @@
   const DOM_KEY = "fl_dom";
   const DEFAULTS = {
     enabled: true, showRatio: false, tierColors: true, hoverCard: true,
-    trackHistory: true, dimLowQuality: true, flow: true, flowFx: true, replyMark: true, replyDim: false, fansBar: true, rewardCard: true, rewardAuto: true, fansAuto: false, fansBtn: true, followsAuto: false, followsBar: true, reviewBtn: true, flowSize: "m", notifyMark: true, notifyLine: 10000, fansLines: "3000,10000,30000,50000,100000", cardBtn: true, avatarFx: true, avatarSpin: false, flowPos: "corner", hideForeign: true, layout: "below", maxTags: 3, debug: false,
+    trackHistory: true, dimLowQuality: true, flow: true, flowFx: true, replyMark: true, replyDim: false, fansBar: true, radar: true, radarMinFollowers: 5000, radarWindow: 60, radarDomains: "", rewardCard: true, rewardAuto: true, fansAuto: false, fansBtn: true, followsAuto: false, followsBar: true, reviewBtn: true, flowSize: "m", notifyMark: true, notifyLine: 10000, fansLines: "3000,10000,30000,50000,100000", cardBtn: true, avatarFx: true, avatarSpin: false, flowPos: "corner", hideForeign: true, layout: "below", maxTags: 3, debug: false,
     customDomains: "",
     tags: { domain: true, relation: true, bigV: true, farm: true, newAcct: true, oldAcct: true, engaged: true, lowActive: true },
   };
@@ -41,6 +41,17 @@
     const nl = $("notifyLine");
     if (document.activeElement !== nl) nl.value = String(settings.notifyLine || 10000);
     $("panel").classList.toggle("off", !settings.enabled);
+    const rm = $("radarMinFollowers");
+    if (document.activeElement !== rm) rm.value = String(settings.radarMinFollowers || 0);
+    const want = String(settings.radarDomains || "").split(",").filter(Boolean);
+    document.querySelectorAll("input[data-radar-domain]").forEach((el) => { el.checked = want.includes(el.dataset.radarDomain); });
+  }
+  // 雷达的方向选项:内置方向 + 你在「自定义内容方向」里写的
+  function buildRadarChips() {
+    const box = $("radarDomains");
+    const P0 = window.FollowerLensParse;
+    const list = [...P0.parseCustomDomains(settings ? settings.customDomains : ""), ...P0.DOMAINS];
+    box.innerHTML = list.map((d) => `<label class="chip"><input type="checkbox" data-radar-domain="${d.key}"><span>${d.name}</span></label>`).join("");
   }
 
   // ---- 数据页:原创奖励 + 每日曝光 + 粉丝达标预测 ----
@@ -131,16 +142,37 @@
 ${fe.next ? `<p class="eta">${fe.etaDays !== null ? `按这个速度,${fmtDays(fe.etaDays)}后(${dateAfter(fe.etaDays)})到 ${fe.next.toLocaleString()}。这是估算。` : "近期粉丝没有增长,暂时算不出。"}</p>` : ""}</div>`;
   }
 
+  // ---- 回复复盘:你回复过的帖子,雷达标过的(🎯)和没标的,回复各被看了多少次 ----
+  function replyCard(list, now) {
+    if (!list.length) return "";
+    const week = list.filter((x) => now - x.at < 7 * 86400e3);
+    const withV = (arr) => arr.filter((x) => x.views > 0);
+    const avg = (arr) => { const a = withV(arr); return a.length ? Math.round(a.reduce((s, x) => s + x.views, 0) / a.length) : null; };
+    const hot = list.filter((x) => x.radar), cold = list.filter((x) => !x.radar);
+    const ah = avg(hot), ac = avg(cold);
+    const top = withV(list).sort((a, b) => b.views - a.views).slice(0, 3);
+    const cmp = ah !== null && ac !== null && ac > 0 ? `回复 🎯 标过的帖子,平均每条被看 <b>${fmtK(ah)}</b> 次,其它回复平均 <b>${fmtK(ac)}</b> 次(${(ah / ac).toFixed(1)} 倍)。` : "回复被看的次数要等你之后再刷到这些回复(比如打开自己主页的「回复」页)才会更新,攒几天就能对比。";
+    return `<div class="card"><div class="card-h"><div><b>回复复盘</b><small>近 14 天你发出的回复</small></div></div>
+<div class="kpi"><div><small>近 7 天回复</small><b>${week.length}</b></div><div><small>回复 🎯 帖子</small><b>${hot.length}</b></div><div><small>有浏览数据</small><b>${withV(list).length}</b></div></div>
+<p class="eta">${cmp}</p>
+${top.length ? `<table class="dtab"><thead><tr><th>回复了谁</th><th></th><th>被看</th></tr></thead><tbody>${top.map((x) => `<tr><td>@${x.parentAuthor || "?"}</td><td>${x.radar ? "🎯" : ""}</td><td>${fmtK(x.views)}</td></tr>`).join("")}</tbody></table>` : ""}</div>`;
+  }
+
   let refreshing = 0;
   function renderInsight() {
     // 只读几个很小的键。整份粉丝数历史(约 2MB)弹窗不碰:「记了多少个账号」和你自己那一条由内容脚本另存在 fl_meta 里
-    chrome.storage.local.get(["fl_reward", "fl_daily", "fl_meta"], (r) => {
+    chrome.storage.local.get(["fl_reward", "fl_daily", "fl_me"], (r) => {
+      // 大数据在后台的 IndexedDB 里:只要一个小摘要(记了多少个账号、你自己那一条、最近的回复)
+      chrome.runtime.sendMessage({ type: "db-summary", me: r.fl_me || "" }, (sum) => {
+      void chrome.runtime.lastError;
+      sum = sum || { n: 0, meHist: [], replies: [] };
       const now = Date.now();
-      let html = rewardCard(r, now) + followerCard(r.fl_meta, now);
+      let html = rewardCard(r, now) + replyCard(sum.replies || [], now) + followerCard({ me: r.fl_me, meHist: sum.meHist }, now);
       if (refreshing && now - refreshing < 45000) html = `<div class="toast">正在后台打开 X 的奖励页和账号分析页读取,几秒后自动更新…</div>` + html;
       $("insight").innerHTML = html;
-      $("histCount").textContent = (r.fl_meta && r.fl_meta.n) || 0;
+      $("histCount").textContent = sum.n || 0;
       if (!perf.insight) { perf.insight = Math.round(performance.now() - T0); showPerf(); }   // 只记第一次打开时的耗时
+      });
     });
   }
   $("insight").addEventListener("click", (e) => {
@@ -165,6 +197,7 @@ ${fe.next ? `<p class="eta">${fe.etaDays !== null ? `按这个速度,${fmtDays(f
 
   chrome.storage.local.get(KEY, (r) => {
     settings = merge(r[KEY]);
+    buildRadarChips();
     paint();
     perf.settings = Math.round(performance.now() - T0);
     renderInsight();
@@ -173,7 +206,8 @@ ${fe.next ? `<p class="eta">${fe.etaDays !== null ? `按这个速度,${fmtDays(f
   document.addEventListener("change", (e) => {
     const el = e.target;
     if (!settings) return;
-    if (el.type === "radio" && el.dataset.key) settings[el.dataset.key] = el.dataset.key === "maxTags" ? Number(el.value) : el.value;
+    if (el.dataset.radarDomain) { const set = new Set(String(settings.radarDomains || "").split(",").filter(Boolean)); el.checked ? set.add(el.dataset.radarDomain) : set.delete(el.dataset.radarDomain); settings.radarDomains = [...set].join(","); save(); return; }
+    if (el.type === "radio" && el.dataset.key) settings[el.dataset.key] = (el.dataset.key === "maxTags" || el.dataset.key === "radarWindow") ? Number(el.value) : el.value;
     else if (el.type !== "checkbox") return;
     else if (el.dataset.key) settings[el.dataset.key] = el.checked;
     else if (el.dataset.tag) settings.tags[el.dataset.tag] = el.checked;
@@ -193,6 +227,15 @@ ${fe.next ? `<p class="eta">${fe.etaDays !== null ? `按这个速度,${fmtDays(f
       const m = String(e.target.value).trim().match(/^([\d.]+)\s*(万|w)?$/i);
       const n = m ? Number(m[1]) * (m[2] ? 10000 : 1) : NaN;
       if (settings && n > 0) { settings.notifyLine = Math.round(n); save(); }
+    }, 400);
+  });
+
+  $("radarMinFollowers").addEventListener("input", (e) => {
+    clearTimeout(taTimer);
+    taTimer = setTimeout(() => {
+      const m = String(e.target.value).trim().match(/^([\d.]+)\s*(万|w)?$/i);
+      const n = m ? Number(m[1]) * (m[2] ? 10000 : 1) : NaN;
+      if (settings && n >= 0) { settings.radarMinFollowers = Math.round(n); save(); }
     }, 400);
   });
 
@@ -220,6 +263,9 @@ ${fe.next ? `<p class="eta">${fe.etaDays !== null ? `按这个速度,${fmtDays(f
   });
 
   $("clearHist").addEventListener("click", () => {
-    chrome.storage.local.remove([HIST_KEY, DOM_KEY, "fl_fans", "fl_follows", "fl_flowdiag", "fl_meta"], () => renderInsight());   // 粉丝/关注列表统计也一起清掉
+    chrome.runtime.sendMessage({ type: "db-clear" }, () => {
+      void chrome.runtime.lastError;
+      chrome.storage.local.remove([HIST_KEY, DOM_KEY, "fl_fans", "fl_follows", "fl_flowdiag", "fl_meta"], () => { chrome.storage.local.set({ fl_cleared: Date.now() }); renderInsight(); });   // 粉丝/关注列表统计也一起清掉;通知已打开的 X 页面清掉内存里的
+    });
   });
 })();

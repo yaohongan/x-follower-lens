@@ -23,6 +23,7 @@ X 不直接显示别人的粉丝数,也看不出一条推文到底火没火。�
 • 账号状态:鼠标放在徽标上,看这个账号有没有受保护、风险提示、认证类型等标记(只读页面自带数据)
 • 评论区标记:大 V 的回复高亮,低质量回复可选淡化
 • 原创奖励进度和粉丝达标预测(可选「每天自动更新」:后台打开并自动关闭 X 的奖励页和账号分析页):弹窗里看原创内容奖励累计曝光、还差多少、约几天达标(估算),以及每日整体曝光、蓝 V 曝光和计入奖励;粉丝涨到下一档约几天(只在你打开奖励页时读取页面数字,数据只存本地)
+• 回复机会雷达:时间线里刚发、正在起量、作者粉丝多、方向对口的帖子标 🎯「抢回复」,并做回复复盘(回复了 🎯 帖子的回复平均被看多少次)。只读页面已有的数据,存本机
 • 新粉丝提醒:通知页里,每位新关注你的人旁边显示粉丝数和标签,大号高亮(只读页面里已有的通知数据)
 • 关注列表分析:在"正在关注"列表页按"没关注你""疑似互粉号""新号"等筛选、排序、导出 CSV(只统计你滚动加载过的,数据只存本地)
 • 推文复盘:个人主页上看这个账号你刷到过的推文——哪几条最好、什么时段发得最好(只用页面里已有的数据)
@@ -56,6 +57,7 @@ FEATURES
 • Account status: hover a badge to see flags the page already carries (protected, risk notice, verification type...)
 • Reply markers: highlight replies from big accounts, optionally dim low-quality ones
 • Reward progress and follower ETA: in the popup, see your Original Content Rewards cumulative impressions, how much is left, a rough days-to-goal estimate, and daily total / verified impressions and counted impressions; plus how long until your next follower milestone (reads the number on the rewards page only when you open it; stored locally)
+• Reply radar: marks fresh, fast-rising posts from larger accounts in your niche with 🎯, and reviews how your replies to marked posts performed (local only)
 • New-follower highlights: on the Notifications page, each new follower shows follower count and tags; big accounts are highlighted (reads notification data already on the page)
 • Following-list analysis: filter/sort the accounts you follow by "does not follow you", "suspected follow-for-follow", "new account"... and export CSV (only what you scrolled into view; stored locally)
 • Post review: on a profile, see which of the posts you have seen did best and which time of day works best (uses page data only)

@@ -15,6 +15,10 @@
     cardBtn: true,        // 个人主页上显示「生成名片」按钮
     replyMark: true,      // 评论区:大 V 回复高亮
     replyDim: false,      // 评论区:疑似互粉号/低活跃号的回复淡化(默认关)
+    radar: true,          // 回复机会雷达:时间线里「刚发、正在起量、作者粉丝多、方向对口」的帖子标 🎯,值得早点去回复
+    radarMinFollowers: 5000,   // 作者至少这么多粉丝才标
+    radarWindow: 60,      // 发出多少分钟以内才标
+    radarDomains: "",     // 只标这些内容方向的作者(逗号分隔的方向 key);空 = 不限
     rewardAuto: true,     // 每天自动更新奖励累计和每日曝光:后台悄悄打开奖励页、账号分析页让 X 自己加载,读完就关(默认开)
     rewardCard: true,     // 记录「原创内容奖励」页上的进度数字(只在你自己打开那个页面时读),弹窗里显示进度、还差多少、预计几天;并在奖励页/账号分析页本地记录原始响应供排查
     fansBar: true,        // 粉丝列表页顶部显示"已统计 N 位粉丝 / 查看粉丝构成"
@@ -219,6 +223,8 @@
       author,
       views,
       createdAt: legacy.created_at || null,
+      replies: num(legacy.reply_count),
+      replyTo: legacy.in_reply_to_status_id_str || null,   // 这条本身是回复(回复的回复不值得去抢)
       text: legacy.full_text && !/^RT @/.test(legacy.full_text) ? legacy.full_text : "",   // 转推的正文不是作者写的,不算
       interactions:
         num(legacy.favorite_count) + num(legacy.retweet_count) +
@@ -601,7 +607,35 @@
   const encHist = (arr) => arr.map((p) => Math.round(p[0] / 60000).toString(36) + ":" + Math.max(0, Math.round(p[1])).toString(36)).join(";");
   const decHist = (v) => Array.isArray(v) ? v : typeof v === "string" && v ? v.split(";").map((s) => { const i = s.indexOf(":"); return [parseInt(s.slice(0, i), 36) * 60000, parseInt(s.slice(i + 1), 36)]; }).filter((p) => p[0] > 0 && p[1] >= 0) : [];
 
-  const api = { encHist, decHist, parseCount, rewardSummary, rewardDayFor, autoNeed, parseOverviewDaily, rewardDaily, followerEta, FOLLOW_LADDER, pickDomains, tweetDomains, parseCustomDomains, DOMAINS, FLOW_TIERS, flowOf, trendOf, fmtRate, DEFAULTS, mergeSettings, extract, tags, tier, fmt, fmtRatio, ratioOf, engagementOf, shouldDim, deltaFrom, qualityScore, fmtPace, usualViews, statusOf, parseFansLines, fansBandNames, fansSummary, FOLLOW_FILTERS, FOLLOW_SORTS, followsSummary, tweetsSummary };
+  // ---- 回复机会雷达 ----
+  // 对小号来说,涨粉最快的路是:在大号刚发、正在起量的帖子下面早点回复(回复本身不算奖励曝光,但会带来主页访问和关注)。
+  // 这里把插件已有的几样数据合成一个分:发出多久、每分钟被看多少次、是否在加速、作者粉丝数、回复还多不多、方向是否对口。
+  // t: { views, createdAt, replies, replyTo };author: { handle, followers };opt: { window, minFollowers, me, domains[], authorDomains[], trendUp }
+  function radarOf(t, author, now, opt) {
+    if (!t || !author || !t.createdAt || t.replyTo) return null;
+    const ageMin = (now - new Date(t.createdAt).getTime()) / 60000;
+    if (!(ageMin >= 1) || ageMin > (opt.window || 60)) return null;
+    if (author.followers < (opt.minFollowers || 0)) return null;
+    if (opt.me && author.handle === opt.me) return null;
+    const want = opt.domains || [];
+    const doms = opt.authorDomains || [];
+    if (want.length && !doms.some((d) => want.includes(d.key))) return null;
+    const perMin = t.views / ageMin;
+    let score = 0;
+    const why = [`发出 ${Math.round(ageMin)} 分钟`];
+    if (perMin >= 8) { score += 3; why.push(`每分钟被看 ${fmtPace(perMin * 60)} 次`); }
+    else if (perMin >= 1.5) { score += 2; why.push(`每分钟被看 ${fmtPace(perMin * 60)} 次`); }
+    else if (perMin >= 0.3) score += 1;
+    if (opt.trendUp) { score += 1; why.push("正在加速 ↗"); }
+    if (ageMin <= 20) score += 1;
+    if (t.replies !== undefined && t.replies < 30) { score += 1; why.push(t.replies ? `回复才 ${t.replies} 条` : "还没人回复"); }
+    why.push(`作者 ${fmt(author.followers)} 粉`);
+    const dm = doms.find((d) => !want.length || want.includes(d.key));
+    if (dm) why.push(`方向:${dm.name}`);
+    return { score, hot: score >= 4, ageMin, perMin, why };
+  }
+
+  const api = { radarOf, encHist, decHist, parseCount, rewardSummary, rewardDayFor, autoNeed, parseOverviewDaily, rewardDaily, followerEta, FOLLOW_LADDER, pickDomains, tweetDomains, parseCustomDomains, DOMAINS, FLOW_TIERS, flowOf, trendOf, fmtRate, DEFAULTS, mergeSettings, extract, tags, tier, fmt, fmtRatio, ratioOf, engagementOf, shouldDim, deltaFrom, qualityScore, fmtPace, usualViews, statusOf, parseFansLines, fansBandNames, fansSummary, FOLLOW_FILTERS, FOLLOW_SORTS, followsSummary, tweetsSummary };
   if (typeof module !== "undefined") module.exports = api;
   else root.FollowerLensParse = api;
 })(typeof window !== "undefined" ? window : globalThis);

@@ -367,3 +367,8 @@ article.fl-notif-vip { box-shadow: inset 3px 0 0 #f5b301; background: rgba(245, 
 #fl-fans-modal .fl-fans-verified { margin: 12px 0 0; padding: 10px 12px; border-radius: 12px; background: #1f2429; font-size: 13px; line-height: 1.5; }
 #fl-fans-modal .fl-fans-verified b { color: #38bdf8; }
 #fl-fans-modal .fl-fans-verified.dim { color: #9aa4ae; }
+
+/* ---------- 回复机会雷达 ---------- */
+article.fl-radar { box-shadow: inset 3px 0 0 #ff7a00; }
+.fl-rd { display: inline-flex; align-items: center; margin-left: 6px; padding: 0 7px; height: 18px; border-radius: 999px; background: rgba(255, 122, 0, .14); color: #d35f00; font-size: 11.5px; font-weight: 700; line-height: 18px; white-space: nowrap; cursor: help; vertical-align: middle; }
+@media (prefers-color-scheme: dark) { .fl-rd { background: rgba(255, 140, 40, .2); color: #ffa45c; } }

@@ -64,7 +64,7 @@ with sync_playwright() as p:
     check("弹窗每日表:整体 128.5K、蓝 V 51.7K(40%)、计入奖励 +46.8K(和你截图一致)",all(s in txt for s in ("128.5K","51.7K","40%","+46.8K")),txt)
     # 5. 粉丝达标预测
     now=int(time.time()*1000)
-    pop.evaluate("(h)=>new Promise(r=>chrome.storage.local.set({fl_meta:h},r))",{"n":1,"me":"yihui","meHist":[[now-6*86400000,2300],[now-3*86400000,2400],[now,2501]],"at":now})
+    pop.evaluate("(h)=>new Promise(r=>chrome.storage.local.set({fl_hist:h},r))",{"yihui":[[now-6*86400000,2300],[now-3*86400000,2400],[now,2501]]})   # 旧格式写进 chrome.storage:后台会自动搬进 IndexedDB
     pop.reload(); pop.wait_for_timeout(800)
     txt=pop.evaluate("document.getElementById('insight').textContent.replace(/\\n/g,' | ')")
     check("粉丝达标预测:2,501 位,近 6 天约 +33.5/天,下一档 3,000,约 15 天",all(s in txt for s in ("粉丝增长","2,501","3,000","约 15 天")),txt)

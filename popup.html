@@ -32,6 +32,21 @@
     <!-- ================= 显示 ================= -->
     <div class="pane" data-pane="look">
       <section>
+        <h2>回复机会雷达</h2>
+        <label class="row"><span>标出值得早点回复的帖子 🎯<small>时间线里「刚发、正在起量、作者粉丝多、方向对口」的帖子左边加一条橙线,名字旁标「🎯 抢回复」,鼠标放上去看理由。回复不计入奖励曝光,但能带来主页访问和关注</small></span><span class="sw"><input type="checkbox" data-key="radar"><i></i></span></label>
+        <div class="row nohover"><span>作者至少多少粉丝<small>默认 5000,支持写"1万"</small></span></div>
+        <input id="radarMinFollowers" class="txt" type="text" spellcheck="false">
+        <div class="row nohover"><span>发出多久以内<small>越早回复,排得越靠前</small></span></div>
+        <div class="seg">
+          <label><input type="radio" name="radarWindow" data-key="radarWindow" value="30"><span>30 分钟</span></label>
+          <label><input type="radio" name="radarWindow" data-key="radarWindow" value="60"><span>1 小时</span></label>
+          <label><input type="radio" name="radarWindow" data-key="radarWindow" value="120"><span>2 小时</span></label>
+        </div>
+        <div class="row nohover"><span>只标这些方向的作者<small>都不选 = 不限方向。方向按作者简介和他发过的推文判断</small></span></div>
+        <div class="chips" id="radarDomains"></div>
+      </section>
+
+      <section>
         <h2>徽标</h2>
         <label class="row"><span>粉丝量分级配色<small>按粉丝数给徽标上不同颜色</small></span><span class="sw"><input type="checkbox" data-key="tierColors"><i></i></span></label>
         <label class="row"><span>显示粉丝/关注比<small>徽标里多一个"比 12"</small></span><span class="sw"><input type="checkbox" data-key="showRatio"><i></i></span></label>

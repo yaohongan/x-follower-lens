@@ -14,7 +14,8 @@
   // 接口名(URL 里 /graphql/<哈希>/<接口名>)一起传过去:内容脚本靠它认出"粉丝列表"这种响应
   const opOf = (url) => { const m = /\/graphql\/[^/]+\/([A-Za-z0-9_]+)/.exec(url); return m ? m[1] : ""; };
   const emit = (text, url) => {
-    if (relevant(text)) window.postMessage({ source: SOURCE, body: text, op: opOf(url) }, "*");
+    // 你自己发出的回复(CreateTweet)不一定带粉丝数,也要转给内容脚本:回复复盘要用
+    if (relevant(text) || opOf(url) === "CreateTweet") window.postMessage({ source: SOURCE, body: text, op: opOf(url) }, "*");
   };
 
   // 列表接口(粉丝 / 认证粉丝 / 正在关注)的限流信息:X 每 15 分钟只给 50 次。内容脚本靠它知道还剩几次、什么时候恢复,不会把额度烧光。
