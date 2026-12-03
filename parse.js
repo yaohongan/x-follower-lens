@@ -532,7 +532,10 @@
     const avg = diffs.length >= 3 ? diffs.reduce((a, b) => a + b, 0) / diffs.length : null;
     const remain = Math.max(0, target - rec.v);
     const etaDays = remain === 0 ? 0 : avg !== null && avg > 0 ? Math.ceil(remain / avg) : null;
-    return { v: rec.v, target, pct: Math.min(100, rec.v / target * 100), remain, reached: rec.v >= target, bars, avg, n: diffs.length, etaDays, at: rec.at || 0, stale: now - (rec.at || 0) > 36 * 3600e3 };
+    // 达标后 X 的奖励页改成「让帖子开始为你赚取收益 / 申请加入 / 下一步」,页面上不再有累计数:这时记的是状态 eligible(比最后一次读到的数更新才算)
+    const phase = (rec.state === "eligible" || rec.state === "pending") && (rec.stateAt || 0) >= (rec.at || 0) ? rec.state : "progress";   // progress 进度中 / eligible 已达标可申请 / pending 已申请、审核中
+    const eligible = phase !== "progress";
+    return { phase, eligible, stateAt: rec.stateAt || 0, v: rec.v, target, pct: eligible ? 100 : Math.min(100, rec.v / target * 100), remain: eligible ? 0 : remain, reached: eligible || rec.v >= target, bars, avg, n: diffs.length, etaDays, at: rec.at || 0, stale: now - (rec.at || 0) > 36 * 3600e3 };
   }
   // X 每天 UTC 02:30(北京时间 10:30)后才更新奖励累计。这之后读到的数记为「昨天」的累计;之前读到的是旧数,不写进每日历史。返回应写入的日期,或 null
   function rewardDayFor(at) {
@@ -544,7 +547,8 @@
   function autoNeed(rw, dl, now) {
     const expect = dayKey(now - 2.5 * 3600e3 - 86400e3);
     const need = [];
-    if (!rw || !rw.days || (!rw.days[expect] && rewardDayFor(now) !== null)) need.push("reward");
+    const eligibleFresh = rw && (rw.state === "eligible" || rw.state === "pending") && now - (rw.stateAt || 0) < 20 * 3600e3;   // 已达标:今天看过一次就够了,别反复去开页面
+    if (!eligibleFresh && (!rw || !rw.days || (!rw.days[expect] && rewardDayFor(now) !== null))) need.push("reward");
     if (!dl || !dl.days || !dl.days[expect]) need.push("daily");
     return need;
   }
@@ -591,7 +595,13 @@
     return { cur: last[1], perDay, spanDays, next, etaDays: next && perDay > 0 ? Math.ceil((next - last[1]) / perDay) : null };
   }
 
-  const api = { parseCount, rewardSummary, rewardDayFor, autoNeed, parseOverviewDaily, rewardDaily, followerEta, FOLLOW_LADDER, pickDomains, tweetDomains, parseCustomDomains, DOMAINS, FLOW_TIERS, flowOf, trendOf, fmtRate, DEFAULTS, mergeSettings, extract, tags, tier, fmt, fmtRatio, ratioOf, engagementOf, shouldDim, deltaFrom, qualityScore, fmtPace, usualViews, statusOf, parseFansLines, fansBandNames, fansSummary, FOLLOW_FILTERS, FOLLOW_SORTS, followsSummary, tweetsSummary };
+  // 粉丝数历史的存储格式:每个账号一串「分钟(36进制):粉丝数(36进制)」用 ; 隔开。
+  // 原来是 [[时间戳, 粉丝数], ...] 的嵌套数组:3000 个账号 × 24 个点 = 7 万多个小数组,Chrome 每次读写都要逐个转换,弹窗和页面都会被拖慢;
+  // 换成每个账号一个字符串,转换量少两个数量级,体积也小一半。读的时候两种格式都认。
+  const encHist = (arr) => arr.map((p) => Math.round(p[0] / 60000).toString(36) + ":" + Math.max(0, Math.round(p[1])).toString(36)).join(";");
+  const decHist = (v) => Array.isArray(v) ? v : typeof v === "string" && v ? v.split(";").map((s) => { const i = s.indexOf(":"); return [parseInt(s.slice(0, i), 36) * 60000, parseInt(s.slice(i + 1), 36)]; }).filter((p) => p[0] > 0 && p[1] >= 0) : [];
+
+  const api = { encHist, decHist, parseCount, rewardSummary, rewardDayFor, autoNeed, parseOverviewDaily, rewardDaily, followerEta, FOLLOW_LADDER, pickDomains, tweetDomains, parseCustomDomains, DOMAINS, FLOW_TIERS, flowOf, trendOf, fmtRate, DEFAULTS, mergeSettings, extract, tags, tier, fmt, fmtRatio, ratioOf, engagementOf, shouldDim, deltaFrom, qualityScore, fmtPace, usualViews, statusOf, parseFansLines, fansBandNames, fansSummary, FOLLOW_FILTERS, FOLLOW_SORTS, followsSummary, tweetsSummary };
   if (typeof module !== "undefined") module.exports = api;
   else root.FollowerLensParse = api;
 })(typeof window !== "undefined" ? window : globalThis);

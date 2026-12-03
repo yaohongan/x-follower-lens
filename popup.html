@@ -15,122 +15,133 @@
     <label class="sw big"><input type="checkbox" data-key="enabled"><i></i></label>
   </header>
 
+  <nav class="tabs" role="tablist">
+    <button type="button" role="tab" data-tab="data" class="on">数据</button>
+    <button type="button" role="tab" data-tab="look">显示</button>
+    <button type="button" role="tab" data-tab="fans">粉丝</button>
+    <button type="button" role="tab" data-tab="more">设置</button>
+  </nav>
+
   <main id="panel">
-    <section id="insight-sec">
-      <h2>数据洞察</h2>
+    <!-- ================= 数据 ================= -->
+    <div class="pane on" data-pane="data">
+      <p class="pane-intro">原创奖励进度、每日曝光和粉丝增长,数据只存在你的浏览器里</p>
       <div id="insight"></div>
-    </section>
+    </div>
 
-    <section>
-      <h2>显示</h2>
-      <label class="row"><span>粉丝量分级配色<small>按粉丝数给徽标上不同颜色</small></span><span class="sw"><input type="checkbox" data-key="tierColors"><i></i></span></label>
-      <label class="row"><span>显示粉丝/关注比<small>徽标里多一个"比 12"</small></span><span class="sw"><input type="checkbox" data-key="showRatio"><i></i></span></label>
-      <label class="row"><span>悬停详情卡<small>鼠标移到徽标上看详细数据</small></span><span class="sw"><input type="checkbox" data-key="hoverCard"><i></i></span></label>
-    </section>
+    <!-- ================= 显示 ================= -->
+    <div class="pane" data-pane="look">
+      <section>
+        <h2>徽标</h2>
+        <label class="row"><span>粉丝量分级配色<small>按粉丝数给徽标上不同颜色</small></span><span class="sw"><input type="checkbox" data-key="tierColors"><i></i></span></label>
+        <label class="row"><span>显示粉丝/关注比<small>徽标里多一个"比 12"</small></span><span class="sw"><input type="checkbox" data-key="showRatio"><i></i></span></label>
+        <label class="row"><span>悬停详情卡<small>鼠标移到徽标上看详细数据</small></span><span class="sw"><input type="checkbox" data-key="hoverCard"><i></i></span></label>
+        <div class="row nohover"><span>徽标位置<small>单独一行(默认):粉丝数和标签放在名字下面一行,更干净</small></span></div>
+        <div class="seg">
+          <label><input type="radio" name="layout" data-key="layout" value="below"><span>单独一行</span></label>
+          <label><input type="radio" name="layout" data-key="layout" value="auto"><span>自动</span></label>
+          <label><input type="radio" name="layout" data-key="layout" value="inline"><span>行内</span></label>
+        </div>
+        <div class="row nohover"><span>最多显示几个标签<small>选"0"就只显示粉丝数,最简洁</small></span></div>
+        <div class="seg">
+          <label><input type="radio" name="maxTags" data-key="maxTags" value="0"><span>0</span></label>
+          <label><input type="radio" name="maxTags" data-key="maxTags" value="1"><span>1</span></label>
+          <label><input type="radio" name="maxTags" data-key="maxTags" value="2"><span>2</span></label>
+          <label><input type="radio" name="maxTags" data-key="maxTags" value="3"><span>3</span></label>
+        </div>
+      </section>
 
-    <section>
-      <h2>流速</h2>
-      <label class="row"><span>推文流速标<small>每分钟被看多少次:萌芽 🌱 起风 🍃 涌浪 🌊 沸腾 🔥 喷发 🌋,带 ↗ ↘ 趋势;悬停还能看"比 TA 平时快几倍"</small></span><span class="sw"><input type="checkbox" data-key="flow"><i></i></span></label>
-      <label class="row"><span>流速动效<small>🔥 沸腾、🌋 喷发两档带流光、发光等动画;系统开了"减少动态效果"时自动关闭</small></span><span class="sw"><input type="checkbox" data-key="flowFx"><i></i></span></label>
-      <label class="row"><span>头像光环<small>给作者头像加一圈流速环,每一档一个造型:🌱 细灰环、🍃 细蓝环、🌊 绿环、🔥 橙色彗星环、🌋 霓虹环</small></span><span class="sw"><input type="checkbox" data-key="avatarFx"><i></i></span></label>
-      <label class="row"><span>让头像转起来<small>默认头像环是静态的(不晃眼)。打开后环和小图标按流速旋转:越快转得越快</small></span><span class="sw"><input type="checkbox" data-key="avatarSpin"><i></i></span></label>
-      <label class="row"><span>生成名片按钮<small>在 TA 的个人主页上显示「生成名片」:一键做成带粉丝质量指数的图片,可下载或复制,发到 X 上</small></span><span class="sw"><input type="checkbox" data-key="cardBtn"><i></i></span></label>
-      <label class="row"><span>隐藏别的插件的流速标<small>这条推文有我的流速标时,把 SoPilot 等插件的流速标隐藏,换成我的(不再重复,也不会遮挡时间)</small></span><span class="sw"><input type="checkbox" data-key="hideForeign"><i></i></span></label>
-      <div class="row nohover"><span>显示位置<small>替换(默认):排进标题行,并隐藏别的插件的流速标;头部:同位置但不隐藏别人的;自动:被占了就放底部</small></span></div>
-      <div class="seg">
-        <label><input type="radio" name="flowPos" data-key="flowPos" value="corner"><span>替换</span></label>
-        <label><input type="radio" name="flowPos" data-key="flowPos" value="auto"><span>自动</span></label>
-        <label><input type="radio" name="flowPos" data-key="flowPos" value="header"><span>头部</span></label>
-        <label><input type="radio" name="flowPos" data-key="flowPos" value="bar"><span>底部</span></label>
-      </div>
-      <div class="row nohover"><span>流速标大小<small>字大一点、标高一点,看着更清楚</small></span></div>
-      <div class="seg">
-        <label><input type="radio" name="flowSize" data-key="flowSize" value="m"><span>标准</span></label>
-        <label><input type="radio" name="flowSize" data-key="flowSize" value="l"><span>大</span></label>
-        <label><input type="radio" name="flowSize" data-key="flowSize" value="xl"><span>特大</span></label>
-      </div>
-    </section>
+      <section>
+        <h2>标签</h2>
+        <div class="chips">
+          <label class="chip"><input type="checkbox" data-tag="relation"><span>互关 / 关注了你</span></label>
+          <label class="chip"><input type="checkbox" data-tag="domain"><span>内容方向</span></label>
+          <label class="chip"><input type="checkbox" data-tag="bigV"><span>大V</span></label>
+          <label class="chip"><input type="checkbox" data-tag="engaged"><span>高互动</span></label>
+          <label class="chip"><input type="checkbox" data-tag="lowActive"><span>低活跃</span></label>
+          <label class="chip"><input type="checkbox" data-tag="farm"><span>疑似互粉号</span></label>
+          <label class="chip"><input type="checkbox" data-tag="newAcct"><span>新号</span></label>
+          <label class="chip"><input type="checkbox" data-tag="oldAcct"><span>老号</span></label>
+        </div>
+        <div class="row nohover"><span>自定义内容方向<small>每行一个,格式:名称=词1,词2。你写的优先于内置的,如:电商=直播,带货,选品</small></span></div>
+        <textarea id="customDomains" rows="3" spellcheck="false" placeholder="电商=直播,带货,选品"></textarea>
+      </section>
 
-    <section>
-      <h2>布局</h2>
-      <div class="row nohover">
-        <span>徽标位置<small>单独一行(默认):粉丝数和标签放在名字下面一行,更干净</small></span>
-      </div>
-      <div class="seg">
-        <label><input type="radio" name="layout" data-key="layout" value="below"><span>单独一行</span></label>
-        <label><input type="radio" name="layout" data-key="layout" value="auto"><span>自动</span></label>
-        <label><input type="radio" name="layout" data-key="layout" value="inline"><span>行内</span></label>
-      </div>
-      <div class="row nohover">
-        <span>最多显示几个标签<small>选"0"就只显示粉丝数,最简洁</small></span>
-      </div>
-      <div class="seg">
-        <label><input type="radio" name="maxTags" data-key="maxTags" value="0"><span>0</span></label>
-        <label><input type="radio" name="maxTags" data-key="maxTags" value="1"><span>1</span></label>
-        <label><input type="radio" name="maxTags" data-key="maxTags" value="2"><span>2</span></label>
-        <label><input type="radio" name="maxTags" data-key="maxTags" value="3"><span>3</span></label>
-      </div>
-    </section>
+      <section>
+        <h2>流速</h2>
+        <label class="row"><span>推文流速标<small>每分钟被看多少次:萌芽 🌱 起风 🍃 涌浪 🌊 沸腾 🔥 喷发 🌋,带 ↗ ↘ 趋势;悬停还能看"比 TA 平时快几倍"</small></span><span class="sw"><input type="checkbox" data-key="flow"><i></i></span></label>
+        <label class="row"><span>流速动效<small>🔥 沸腾、🌋 喷发两档带流光、发光等动画;系统开了"减少动态效果"时自动关闭</small></span><span class="sw"><input type="checkbox" data-key="flowFx"><i></i></span></label>
+        <label class="row"><span>头像光环<small>给作者头像加一圈流速环,每一档一个造型</small></span><span class="sw"><input type="checkbox" data-key="avatarFx"><i></i></span></label>
+        <label class="row"><span>让头像转起来<small>默认静态(不晃眼)。打开后环和小图标按流速旋转</small></span><span class="sw"><input type="checkbox" data-key="avatarSpin"><i></i></span></label>
+        <label class="row"><span>隐藏别的插件的流速标<small>这条推文有我的流速标时,把 SoPilot 等插件的流速标隐藏</small></span><span class="sw"><input type="checkbox" data-key="hideForeign"><i></i></span></label>
+        <div class="row nohover"><span>显示位置<small>替换(默认):排进标题行,并隐藏别的插件的流速标;头部:同位置但不隐藏;自动:被占了就放底部</small></span></div>
+        <div class="seg">
+          <label><input type="radio" name="flowPos" data-key="flowPos" value="corner"><span>替换</span></label>
+          <label><input type="radio" name="flowPos" data-key="flowPos" value="auto"><span>自动</span></label>
+          <label><input type="radio" name="flowPos" data-key="flowPos" value="header"><span>头部</span></label>
+          <label><input type="radio" name="flowPos" data-key="flowPos" value="bar"><span>底部</span></label>
+        </div>
+        <div class="row nohover"><span>流速标大小<small>字大一点、标高一点,看着更清楚</small></span></div>
+        <div class="seg">
+          <label><input type="radio" name="flowSize" data-key="flowSize" value="m"><span>标准</span></label>
+          <label><input type="radio" name="flowSize" data-key="flowSize" value="l"><span>大</span></label>
+          <label><input type="radio" name="flowSize" data-key="flowSize" value="xl"><span>特大</span></label>
+        </div>
+      </section>
 
-    <section>
-      <h2>标签</h2>
-      <div class="chips">
-        <label class="chip"><input type="checkbox" data-tag="relation"><span>互关 / 关注了你</span></label>
-        <label class="chip"><input type="checkbox" data-tag="domain"><span>内容方向</span></label>
-        <label class="chip"><input type="checkbox" data-tag="bigV"><span>大V</span></label>
-        <label class="chip"><input type="checkbox" data-tag="engaged"><span>高互动</span></label>
-        <label class="chip"><input type="checkbox" data-tag="lowActive"><span>低活跃</span></label>
-        <label class="chip"><input type="checkbox" data-tag="farm"><span>疑似互粉号</span></label>
-        <label class="chip"><input type="checkbox" data-tag="newAcct"><span>新号</span></label>
-        <label class="chip"><input type="checkbox" data-tag="oldAcct"><span>老号</span></label>
-      </div>
-    </section>
+      <section>
+        <h2>主页小工具</h2>
+        <label class="row"><span>生成名片按钮<small>在 TA 的个人主页上一键做成带粉丝质量指数的图片,可下载或复制</small></span><span class="sw"><input type="checkbox" data-key="cardBtn"><i></i></span></label>
+        <label class="row"><span>推文复盘按钮<small>这个账号你刷到过的推文哪几条最好、什么时段发得最好</small></span><span class="sw"><input type="checkbox" data-key="reviewBtn"><i></i></span></label>
+        <label class="row"><span>粉丝构成图标<small>点一下自动跳到粉丝页、加载并弹出粉丝构成</small></span><span class="sw"><input type="checkbox" data-key="fansBtn"><i></i></span></label>
+      </section>
+    </div>
 
-    <section>
-      <h2>内容方向词典</h2>
-      <div class="row nohover"><span>自定义方向<small>每行一个,格式:名称=词1,词2。你写的优先于内置的,如:电商=直播,带货,选品</small></span></div>
-      <textarea id="customDomains" rows="3" spellcheck="false" placeholder="电商=直播,带货,选品"></textarea>
-    </section>
+    <!-- ================= 粉丝 ================= -->
+    <div class="pane" data-pane="fans">
+      <section>
+        <h2>粉丝与关注列表</h2>
+        <label class="row"><span>粉丝列表统计条<small>打开某人的"关注者"页时,顶部显示已统计多少位粉丝,可查看粉丝构成</small></span><span class="sw"><input type="checkbox" data-key="fansBar"><i></i></span></label>
+        <label class="row"><span>打开粉丝页自动加载全部<small>默认关:只统计你自己滑出来的。打开后每次进粉丝页都会自动往下滚(加载期间有遮罩,可取消)。X 每 15 分钟只给约 2,500 位</small></span><span class="sw"><input type="checkbox" data-key="fansAuto"><i></i></span></label>
+        <label class="row"><span>关注列表分析条<small>打开"正在关注"列表时,可按"没关注你""疑似互粉号"等筛选、排序、导出</small></span><span class="sw"><input type="checkbox" data-key="followsBar"><i></i></span></label>
+        <label class="row"><span>打开关注页自动加载全部<small>同上,用于"正在关注"列表(默认关)</small></span><span class="sw"><input type="checkbox" data-key="followsAuto"><i></i></span></label>
+        <label class="row"><span>淡化疑似互粉号和低活跃号<small>仅在关注 / 粉丝列表,鼠标移上去恢复</small></span><span class="sw"><input type="checkbox" data-key="dimLowQuality"><i></i></span></label>
+        <div class="row nohover"><span>粉丝构成分档线<small>用逗号隔开,支持"万":3000,10000,3万,5万,10万</small></span></div>
+        <input id="fansLines" class="txt" type="text" spellcheck="false">
+      </section>
 
-    <section>
-      <h2>列表</h2>
-      <label class="row"><span>淡化疑似互粉号和低活跃号<small>仅在关注 / 粉丝列表,鼠标移上去恢复</small></span><span class="sw"><input type="checkbox" data-key="dimLowQuality"><i></i></span></label>
-    </section>
+      <section>
+        <h2>新粉丝与评论区</h2>
+        <label class="row"><span>新粉丝提醒<small>通知页里,每位新关注你的人旁边显示粉丝数和标签;达到提醒线的整条高亮并标 ⭐</small></span><span class="sw"><input type="checkbox" data-key="notifyMark"><i></i></span></label>
+        <div class="row nohover"><span>大号提醒线(粉丝数)<small>默认 10000,支持写"3万"</small></span></div>
+        <input id="notifyLine" class="txt" type="text" spellcheck="false">
+        <label class="row"><span>评论区高亮大 V<small>帖子详情页里,大 V 的回复左边加一条金色竖线</small></span><span class="sw"><input type="checkbox" data-key="replyMark"><i></i></span></label>
+        <label class="row"><span>评论区淡化低质量回复<small>疑似互粉号、低活跃号的回复变淡(默认关)</small></span><span class="sw"><input type="checkbox" data-key="replyDim"><i></i></span></label>
+      </section>
+    </div>
 
-    <section>
-      <h2>数据</h2>
-      <label class="row"><span>本地记录粉丝数变化<small>只存在你的浏览器里,不上传</small></span><span class="sw"><input type="checkbox" data-key="trackHistory"><i></i></span></label>
-      <div class="row">
-        <span>已记录 <b id="histCount">0</b> 个账号</span>
-        <button id="clearHist" type="button">清除记录</button>
-      </div>
-    </section>
+    <!-- ================= 设置 ================= -->
+    <div class="pane" data-pane="more">
+      <section>
+        <h2>原创奖励</h2>
+        <label class="row"><span>记录原创奖励进度<small>你打开「原创内容奖励」页和「账号分析」页时,把页面上的数字记在本机,「数据」页里显示进度、每日曝光</small></span><span class="sw"><input type="checkbox" data-key="rewardCard"><i></i></span></label>
+        <label class="row"><span>每天自动更新<small>默认开。每天北京时间 10:30 之后,如果前一天的数据还没记,插件会在后台悄悄打开这两个页面,读完就关(几秒钟,不抢焦点,每天最多 4 次)。插件自己不发请求</small></span><span class="sw"><input type="checkbox" data-key="rewardAuto"><i></i></span></label>
+      </section>
 
-    <section>
-      <h2>评论区与粉丝</h2>
-      <label class="row"><span>评论区高亮大 V<small>帖子详情页里,大 V 的回复左边加一条金色竖线</small></span><span class="sw"><input type="checkbox" data-key="replyMark"><i></i></span></label>
-      <label class="row"><span>评论区淡化低质量回复<small>疑似互粉号、低活跃号的回复变淡,鼠标移上去恢复(默认关)</small></span><span class="sw"><input type="checkbox" data-key="replyDim"><i></i></span></label>
-      <label class="row"><span>粉丝列表统计条<small>打开某人的"关注者"页时,顶部显示已统计多少位粉丝,可查看粉丝构成</small></span><span class="sw"><input type="checkbox" data-key="fansBar"><i></i></span></label>
-      <label class="row"><span>打开粉丝页自动加载全部(默认关)<small>默认不动你的页面,只统计你自己滑出来的粉丝;想一次统计全,点统计条上的"自动加载全部"。打开后每次进粉丝页都会自动往下滚动,让 X 把整份粉丝列表一页页加载出来。加载期间整页会盖一层遮罩锁定(可点"取消"或按 Esc)。X 对粉丝列表每 15 分钟只给 50 次请求(约 2,500 位),用到只剩 1 次就停。统计完整一次之后,再打开只补新增的粉丝</small></span><span class="sw"><input type="checkbox" data-key="fansAuto"><i></i></span></label>
-      <label class="row"><span>主页上的粉丝构成图标<small>个人主页上名片、推文复盘图标旁边的第三个小图标:点一下自动跳到粉丝页、加载并弹出粉丝构成</small></span><span class="sw"><input type="checkbox" data-key="fansBtn"><i></i></span></label>
-      <label class="row"><span>打开关注页自动加载全部<small>同上,用于"正在关注"列表(默认关)</small></span><span class="sw"><input type="checkbox" data-key="followsAuto"><i></i></span></label>
-      <label class="row"><span>关注列表分析条<small>打开"正在关注"列表时,顶部显示已统计多少位,可按"没关注你""疑似互粉号"等筛选、排序、导出</small></span><span class="sw"><input type="checkbox" data-key="followsBar"><i></i></span></label>
-      <label class="row"><span>新粉丝提醒<small>通知页里,每位新关注你的人旁边显示粉丝数和标签;粉丝数达到提醒线的,整条通知高亮并标 ⭐</small></span><span class="sw"><input type="checkbox" data-key="notifyMark"><i></i></span></label>
-      <div class="row nohover"><span>大号提醒线(粉丝数)<small>默认 10000,支持写"3万"</small></span></div>
-      <input id="notifyLine" type="text" spellcheck="false" style="width:100%;box-sizing:border-box;margin:2px 0 6px;padding:7px 9px;border:1px solid var(--line, #d0d7de);border-radius:8px;font:13px system-ui;background:transparent;color:inherit">
-      <label class="row"><span>记录原创奖励进度<small>只在你打开「原创内容奖励」页时,把页面上的累计曝光记在本机,弹窗里显示进度和预计几天达标。同时在奖励页、账号分析页上本地存几条原始响应,供排查(隐去令牌,不上传)</small></span><span class="sw"><input type="checkbox" data-key="rewardCard"><i></i></span></label>
-      <label class="row"><span>每天自动更新(后台开关页面)<small>默认开。浏览器开着时,每天北京时间 10:30 之后,如果前一天的奖励累计、每日曝光还没记,插件会在后台悄悄打开「原创内容奖励」页和「账号分析」页(不抢焦点),等 X 页面自己加载完、读完数据就自动关掉,几秒钟。插件自己不发请求。每天最多 4 次</small></span><span class="sw"><input type="checkbox" data-key="rewardAuto"><i></i></span></label>
-      <div class="row nohover"><span>奖励页诊断<small>开发者要研究每日数据时,点这里复制后发过来</small></span><button id="copyFlow" type="button">复制奖励页诊断</button></div>
-      <label class="row"><span>推文复盘按钮<small>个人主页上的小图表图标:这个账号你刷到过的推文哪几条最好、什么时段发得最好</small></span><span class="sw"><input type="checkbox" data-key="reviewBtn"><i></i></span></label>
-      <div class="row nohover"><span>粉丝构成分档线<small>按粉丝数分档,用逗号隔开,支持"万":3000,10000,3万,5万,10万</small></span></div>
-      <input id="fansLines" type="text" spellcheck="false" style="width:100%;box-sizing:border-box;margin:2px 0 6px;padding:7px 9px;border:1px solid var(--line, #d0d7de);border-radius:8px;font:13px system-ui;background:transparent;color:inherit">
-    </section>
+      <section>
+        <h2>本地数据</h2>
+        <label class="row"><span>本地记录粉丝数变化<small>只存在你的浏览器里,不上传</small></span><span class="sw"><input type="checkbox" data-key="trackHistory"><i></i></span></label>
+        <div class="row nohover"><span>已记录 <b id="histCount">0</b> 个账号</span><button id="clearHist" type="button">清除记录</button></div>
+      </section>
 
-    <section>
-      <h2>高级</h2>
-      <label class="row"><span>显示调试条<small>页面左下角,排查问题用</small></span><span class="sw"><input type="checkbox" data-key="debug"><i></i></span></label>
-      <div class="row nohover"><span>位置诊断<small>开了调试条后,流速标对不齐时会自动记下当时的页面结构(只存在本地)。复制后发给开发者</small></span><button id="copyDiag" type="button">复制诊断</button></div>
-    </section>
+      <section>
+        <h2>排查问题</h2>
+        <label class="row"><span>显示调试条<small>页面左下角,排查问题用</small></span><span class="sw"><input type="checkbox" data-key="debug"><i></i></span></label>
+        <div class="row nohover"><span>位置诊断<small>流速标对不齐时自动记下的页面结构(开调试条后)</small></span><button id="copyDiag" type="button">复制诊断</button></div>
+        <div class="row nohover"><span>奖励页诊断<small>奖励页、账号分析页收到的原始数据(隐去令牌)</small></span><button id="copyFlow" type="button">复制</button></div>
+        <div class="row nohover"><span>弹窗打开耗时<small id="popupPerf">—</small></span></div>
+      </section>
+    </div>
   </main>
 
   <footer>

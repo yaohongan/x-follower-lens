@@ -39,7 +39,7 @@ with sync_playwright() as p:
     tip=pg.evaluate("(()=>{const t=document.getElementById('fl-tip');return t&&t.style.display!=='none'?t.innerText:null})()")
     check("悬停卡内容",tip and all(k in tip for k in ("520,000","注册","互动率")))
     check("徽标上的 mouseover 不冒泡给页面",pg.evaluate("window.__mo")==0)
-    pop=ctx.new_page(); pop.goto(f"chrome-extension://{eid}/popup.html"); pop.wait_for_timeout(600)
+    pop=ctx.new_page(); pop.goto(f"chrome-extension://{eid}/popup.html?all=1"); pop.wait_for_timeout(600)
     check("弹窗版本号",pop.inner_text("#ver")==f"v{VER}",pop.inner_text("#ver"))
     # 切到"自动":放得下放行内,放不下换行(默认已是单独一行,这里保留对"自动"的覆盖)
     pop.click('input[data-key=layout][value=auto] + span'); pop.wait_for_timeout(300); pg.bring_to_front(); pg.wait_for_timeout(1200)

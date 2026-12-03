@@ -38,7 +38,7 @@ with sync_playwright() as p:
     tip=pg.evaluate("(()=>{const t=document.getElementById('fl-tip');return t&&t.style.display!=='none'?t.innerText:null})()")
     check("鼠标放在新粉丝的徽标上:出现详情卡(账号状态栏等)",tip and "@bigguy" in tip and "账号状态" in tip,tip and tip[:60])
     pg.mouse.move(2,2)
-    pop=ctx.new_page(); pop.goto(f"chrome-extension://{eid}/popup.html"); pop.wait_for_timeout(600)
+    pop=ctx.new_page(); pop.goto(f"chrome-extension://{eid}/popup.html?all=1"); pop.wait_for_timeout(600)
     check("弹窗:新粉丝提醒默认开,提醒线默认 10000",pop.evaluate("document.querySelector('input[data-key=notifyMark]').checked&&document.getElementById('notifyLine').value==='10000'"))
     pop.fill('#notifyLine','3300'); pop.wait_for_timeout(700); pg.bring_to_front(); pg.wait_for_timeout(1200)
     s=S(); check("提醒线改成 3300:3300 粉的 @midguy 那条也高亮了",s[1]["vip"] and "⭐ @midguy" in s[1]["row"],s[1]["row"])

@@ -5,7 +5,7 @@ from playwright.sync_api import sync_playwright
 EXT=os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 EXE=os.environ.get("CHROMIUM","/Users/yaohongan/Library/Caches/ms-playwright/chromium-1234/chrome-mac-arm64/Google Chrome for Testing.app/Contents/MacOS/Google Chrome for Testing")
 eid="".join(chr(ord("a")+int(c,16)) for c in hashlib.sha256(EXT.encode()).hexdigest()[:32])
-now=time.time()
+now=time.time()+25   # 数据在开头就造好了,页面通常晚几十秒才显示:往后挪 25 秒,让"发出 2 小时"落在显示的那一刻
 def ago(h): return time.strftime("%a %b %d %H:%M:%S +0000 %Y", time.gmtime(now-h*3600))
 def user(h,fol): return {"__typename":"User","rest_id":h,"core":{"screen_name":h,"name":h,"created_at":"Mon Jan 01 00:00:00 +0000 2016"},"relationship_counts":{"followers":fol,"following":100}}
 def tweet(i,u,views,age): return {"__typename":"Tweet","rest_id":str(i),"views":{"count":str(views)},"legacy":{"favorite_count":1,"retweet_count":0,"reply_count":0,"quote_count":0,"created_at":ago(age)},"core":{"user_results":{"result":u}}}
@@ -66,7 +66,7 @@ with sync_playwright() as p:
     pg.mouse.move(2,2); pg.wait_for_timeout(200)
     check("移开后信息卡消失",pg.evaluate("document.getElementById('fl-tip').style.display==='none'"))
     # ---- 切到 自动 ----
-    pop0=ctx.new_page(); pop0.goto(f"chrome-extension://{eid}/popup.html"); pop0.wait_for_timeout(500)
+    pop0=ctx.new_page(); pop0.goto(f"chrome-extension://{eid}/popup.html?all=1"); pop0.wait_for_timeout(500)
     check("弹窗:位置默认 替换(corner)",pop0.evaluate("document.querySelector('input[data-key=flowPos]:checked').value")=="corner")
     pop0.click('input[data-key=flowFx]'); pop0.wait_for_timeout(300); pg.bring_to_front(); pg.wait_for_timeout(1000)
     check("关闭流速动效:火箭/光速不再带动效 class",pg.evaluate("document.querySelectorAll('.fl-fx').length")==0)

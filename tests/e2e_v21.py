@@ -89,7 +89,7 @@ with sync_playwright() as p:
     hp.goto("https://x.com/home"); hp.wait_for_timeout(2500)
     fs=lambda: hp.evaluate("parseFloat(getComputedStyle(document.querySelector('.fl-flow')).fontSize)")
     f0=fs(); check("流速标默认字号 13px",f0==13,f0)
-    pop=ctx.new_page(); pop.goto(f"chrome-extension://{eid}/popup.html"); pop.wait_for_timeout(600)
+    pop=ctx.new_page(); pop.goto(f"chrome-extension://{eid}/popup.html?all=1"); pop.wait_for_timeout(600)
     check("弹窗:流速标大小默认「标准」;新增「关注列表分析条」「推文复盘按钮」两个开关默认开",pop.evaluate("(()=>{const q=k=>document.querySelector('input[data-key='+k+']');return q('flowSize').checked===true&&document.querySelector('input[data-key=flowSize]:checked').value==='m'&&q('followsBar').checked&&q('reviewBtn').checked})()"))
     pop.click('input[data-key=flowSize][value=l] + span'); pop.wait_for_timeout(300); hp.bring_to_front(); hp.wait_for_timeout(1200)
     f1=fs(); pop.bring_to_front(); pop.click('input[data-key=flowSize][value=xl] + span'); pop.wait_for_timeout(300); hp.bring_to_front(); hp.wait_for_timeout(1200); f2=fs()

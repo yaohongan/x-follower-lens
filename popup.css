@@ -88,3 +88,52 @@ textarea:focus { outline: none; border-color: var(--accent); }
 .dtab td { text-align: right; padding: 3px 0; border-top: 1px solid var(--line); font-variant-numeric: tabular-nums; }
 .dtab td:first-child { color: var(--muted); }
 .dtab em { font-style: normal; color: var(--muted); font-size: 10.5px; margin-left: 4px; }
+
+/* ---------- v0.29 标签页 + 数据卡 ---------- */
+:root { --ok: #00a36c; --okbg: rgba(0,186,124,.10); --card2: #ffffff; }
+@media (prefers-color-scheme: dark) { :root { --ok: #3dd9a4; --okbg: rgba(0,186,124,.16); --card2: #1a1d21; } }
+.tabs { display: flex; gap: 4px; margin: 10px 16px 0; padding: 4px; background: var(--card); border: 1px solid var(--line); border-radius: 12px; }
+.tabs button { flex: 1; border: 0; background: transparent; color: var(--muted); font: 600 13px/1 -apple-system, "PingFang SC", sans-serif; padding: 8px 0; border-radius: 9px; cursor: pointer; }
+.tabs button:hover { color: var(--fg); }
+.tabs button.on { background: var(--bg); color: var(--accent); box-shadow: 0 1px 3px rgba(0,0,0,.08); }
+.pane { display: none; }
+.pane.on { display: block; }
+.pane-intro { margin: 10px 0 8px; color: var(--muted); font-size: 12px; }
+.txt { width: 100%; box-sizing: border-box; margin: 2px 0 6px; padding: 7px 9px; border: 1px solid var(--line); border-radius: 8px; font: 13px system-ui; background: transparent; color: inherit; }
+
+.card { background: var(--card2); border: 1px solid var(--line); border-radius: 14px; padding: 14px; margin-bottom: 10px; }
+.card-h { display: flex; align-items: flex-start; justify-content: space-between; gap: 8px; margin-bottom: 10px; }
+.card-h b { display: block; font-size: 14px; font-weight: 700; }
+.card-h small { display: block; color: var(--muted); font-size: 11.5px; margin-top: 2px; }
+.card-act { display: flex; align-items: center; gap: 2px; flex: none; }
+.card-act .muted { color: var(--muted); font-size: 11.5px; margin-right: 4px; }
+.ic { display: inline-flex; align-items: center; justify-content: center; width: 28px; height: 28px; border-radius: 8px; border: 0; background: transparent; color: var(--muted); cursor: pointer; text-decoration: none; }
+.ic:hover { background: var(--card); color: var(--accent); }
+.prog { display: flex; align-items: center; justify-content: space-between; }
+.big { font-size: 28px; font-weight: 700; letter-spacing: -.5px; line-height: 1.15; }
+.big small { font-size: 12px; font-weight: 400; color: var(--muted); letter-spacing: 0; }
+.sub { display: flex; justify-content: space-between; color: var(--muted); font-size: 11.5px; }
+.eta { margin: 8px 0 0; padding: 8px 10px; border-radius: 9px; background: var(--okbg); color: var(--ok); font-size: 12px; }
+.status { background: var(--okbg); border-radius: 12px; padding: 12px 12px 10px; }
+.status-h { display: flex; align-items: center; gap: 6px; color: var(--ok); }
+.status-h b { font-size: 15px; font-weight: 700; color: var(--fg); }
+.status p { margin: 8px 0 0; font-size: 12.5px; line-height: 1.6; }
+.status .btn { display: inline-block; margin-top: 10px; padding: 8px 14px; border-radius: 999px; background: var(--accent); color: #fff; font-size: 12.5px; font-weight: 600; text-decoration: none; }
+.status .btn:hover { filter: brightness(1.06); }
+.fine { margin: 8px 0 0; color: var(--muted); font-size: 11px; line-height: 1.55; }
+.fine a { color: var(--accent); text-decoration: none; }
+.empty { color: var(--muted); font-size: 12.5px; line-height: 1.6; padding: 4px 0 2px; }
+.kpi { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; margin-top: 12px; padding: 10px; background: var(--card); border-radius: 10px; text-align: center; }
+.kpi small { display: block; color: var(--muted); font-size: 10.5px; }
+.kpi b { display: block; font-size: 16px; font-weight: 700; margin-top: 2px; font-variant-numeric: tabular-nums; }
+.more { display: flex; align-items: center; justify-content: space-between; width: 100%; margin-top: 10px; padding: 6px 2px; border: 0; background: transparent; color: var(--accent); font: 600 12px/1 -apple-system, "PingFang SC", sans-serif; cursor: pointer; }
+.more svg { transition: transform .15s; }
+.more.open svg { transform: rotate(90deg); }
+.detail { display: none; }
+.detail.on { display: block; }
+.toast { margin-bottom: 10px; padding: 8px 10px; border-radius: 10px; background: rgba(29,155,240,.12); color: var(--accent); font-size: 12px; }
+.card-act button.ic { padding: 0; border: 0; font: inherit; flex: none; }
+.card-act button.ic:hover { border: 0; }
+.ic svg { display: block; width: 16px; height: 16px; flex: none; }
+.more { border: 0 !important; }
+.all .pane { display: block; }

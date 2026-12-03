@@ -26,8 +26,8 @@ with sync_playwright() as p:
     ctx.route("https://x.com/i/api/graphql/abc123/accountOverviewDailyQuery**",lambda r:r.fulfill(status=200,content_type="application/json",body=AO))
     ctx.route("https://x.com/i/api/1.1/flow/timeline.json",lambda r:r.fulfill(status=200,content_type="application/json",body=FLOW))
     eid="".join(chr(ord("a")+int(c,16)) for c in hashlib.sha256(EXT.encode()).hexdigest()[:32])
-    pop=ctx.new_page(); pop.goto(f"chrome-extension://{eid}/popup.html"); pop.wait_for_timeout(600)
-    check("弹窗:没有数据时给出引导和入口链接",pop.evaluate("document.getElementById('insight').innerText.includes('还没有数据')") and pop.evaluate("!!document.querySelector('#insight a.ins-link')"))
+    pop=ctx.new_page(); pop.goto(f"chrome-extension://{eid}/popup.html?all=1"); pop.wait_for_timeout(600)
+    check("弹窗:没有数据时给出引导和入口链接",pop.evaluate("document.getElementById('insight').textContent.includes('还没有数据')") and pop.evaluate("!!document.querySelector('#insight a[href*=original_content_rewards]')"))
     # 1. 打开奖励页:读到 373.1K,目标 50 万
     pg=ctx.new_page(); pg.goto("https://x.com/i/jf/creators/original_content_rewards"); pg.wait_for_timeout(4500)
     rec=pop.evaluate("new Promise(r=>chrome.storage.local.get('fl_reward',o=>r(o.fl_reward)))")
@@ -39,14 +39,14 @@ with sync_playwright() as p:
         d=(datetime.datetime.utcfromtimestamp(now/1000)-datetime.timedelta(days=7-i)).strftime("%Y-%m-%d"); days[d]={"v":373100-(7-i)*8000,"at":now}
     pop.evaluate("(a)=>new Promise(r=>chrome.storage.local.set({fl_reward:a},r))",{"v":373100,"at":now,"target":500000,"days":days})
     pop.reload(); pop.wait_for_timeout(800)
-    txt=pop.evaluate("document.getElementById('insight').innerText.replace(/\\n/g,' | ')")
+    txt=pop.evaluate("document.getElementById('insight').textContent.replace(/\\n/g,' | ')")
     check("进度卡:74.6%、373.1K / 500K、还差 126.9K",all(s in txt for s in ("74.6%","373.1K","500K","126.9K")),txt)
     check("进度卡:按近 7 天净增 +8K/天,约 16 天后达标,写明是估算",("+8K/天" in txt) and ("约 16 天" in txt) and ("估算" in txt),txt)
     check("进度卡:7 根柱子,并有「净变化,不是当天新增」说明",pop.evaluate("document.querySelectorAll('#insight .bars .bar').length")==7 and ("不是当天新增" in txt),txt)
     # 3. 没有足够天数 → 不乱估
     pop.evaluate("(a)=>new Promise(r=>chrome.storage.local.set({fl_reward:a},r))",{"v":373100,"at":now,"target":500000,"days":{datetime.datetime.utcfromtimestamp(now/1000).strftime("%Y-%m-%d"):{"v":373100,"at":now}}})
     pop.reload(); pop.wait_for_timeout(800)
-    txt=pop.evaluate("document.getElementById('insight').innerText")
+    txt=pop.evaluate("document.getElementById('insight').textContent")
     check("只有 1 天数据:不估算,提示再记几天",("约" not in txt.split("还差")[1].split("柱子")[0] or "再多记" in txt) and "再多记" in txt,txt)
     # 4. 账号分析页:记下 flow 响应,令牌被隐去;顺便记下我自己的账号
     pg2=ctx.new_page(); pg2.goto("https://x.com/i/account_analytics"); pg2.wait_for_timeout(4500)
@@ -60,14 +60,14 @@ with sync_playwright() as p:
     check("账号分析页:记下每日曝光(昨天 整体 128500、蓝 V 51741;点赞等别的指标不算)",dl and dl["days"].get(d1)=={"t":128500,"v":51741} and len(dl["days"])==3,dl)
     pop.evaluate("(a)=>new Promise(r=>chrome.storage.local.set({fl_reward:a},r))",{"v":373100,"at":int(time.time()*1000),"target":500000,"days":{utc_day(1):{"v":373100,"at":1},utc_day(2):{"v":326300,"at":1},utc_day(3):{"v":300000,"at":1}}})
     pop.reload(); pop.wait_for_timeout(800)
-    txt=pop.evaluate("document.getElementById('insight').innerText.replace(/\\s+/g,' ')")
+    txt=pop.evaluate("document.getElementById('insight').textContent.replace(/\\s+/g,' ')")
     check("弹窗每日表:整体 128.5K、蓝 V 51.7K(40%)、计入奖励 +46.8K(和你截图一致)",all(s in txt for s in ("128.5K","51.7K","40%","+46.8K")),txt)
     # 5. 粉丝达标预测
     now=int(time.time()*1000)
-    pop.evaluate("(h)=>new Promise(r=>chrome.storage.local.set({fl_hist:h},r))",{"yihui":[[now-6*86400000,2300],[now-3*86400000,2400],[now,2501]]})
+    pop.evaluate("(h)=>new Promise(r=>chrome.storage.local.set({fl_meta:h},r))",{"n":1,"me":"yihui","meHist":[[now-6*86400000,2300],[now-3*86400000,2400],[now,2501]],"at":now})
     pop.reload(); pop.wait_for_timeout(800)
-    txt=pop.evaluate("document.getElementById('insight').innerText.replace(/\\n/g,' | ')")
-    check("粉丝达标预测:2,501 位,近 6 天约 +33.5/天,下一档 3,000,约 15 天",all(s in txt for s in ("粉丝达标预测","2,501","3,000","约 15 天")),txt)
+    txt=pop.evaluate("document.getElementById('insight').textContent.replace(/\\n/g,' | ')")
+    check("粉丝达标预测:2,501 位,近 6 天约 +33.5/天,下一档 3,000,约 15 天",all(s in txt for s in ("粉丝增长","2,501","3,000","约 15 天")),txt)
     # 6. 关掉开关:不再记录
     pop.evaluate("(()=>new Promise(r=>chrome.storage.local.get('fl_settings',o=>{const s=o.fl_settings||{};s.rewardCard=false;chrome.storage.local.set({fl_settings:s,fl_reward:null},r)})))()")
     pg.reload(); pg.wait_for_timeout(4500)

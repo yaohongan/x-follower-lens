@@ -36,7 +36,7 @@ threading.Thread(target=srv.serve_forever,daemon=True).start()
 with sync_playwright() as p:
     ctx=p.chromium.launch_persistent_context(tempfile.mkdtemp(),executable_path=EXE,headless=True,args=[f"--disable-extensions-except={EXT}",f"--load-extension={EXT}","--host-resolver-rules=MAP x.com 127.0.0.1:8443","--ignore-certificate-errors","--no-proxy-server"],viewport={"width":700,"height":500})
     eid="".join(chr(ord("a")+int(c,16)) for c in hashlib.sha256(EXT.encode()).hexdigest()[:32])
-    pop=ctx.new_page(); pop.goto(f"chrome-extension://{eid}/popup.html"); pop.wait_for_timeout(600)
+    pop=ctx.new_page(); pop.goto(f"chrome-extension://{eid}/popup.html?all=1"); pop.wait_for_timeout(600)
     check("弹窗:「每天自动更新」默认开",pop.evaluate("document.querySelector('input[data-key=rewardAuto]').checked"))
     sw=[w for w in ctx.service_workers if eid in w.url][0]
     al=sw.evaluate("new Promise(r=>chrome.alarms.get('fl-auto',r))")

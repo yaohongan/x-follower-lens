@@ -38,7 +38,15 @@ async function run(need) {
   finally { running = false; }
 }
 
+let lastManual = 0;
 chrome.runtime.onMessage.addListener((m, sender) => {
+  // 弹窗里点「刷新」:马上去读一次(不占每天 4 次的自动额度;2 分钟内只认一次,防止连点)
+  if (m && m.type === "fl-refresh" && !sender.tab) {
+    if (running || Date.now() - lastManual < 120000) return;
+    lastManual = Date.now();
+    run(["reward", "daily"]);
+    return;
+  }
   if (!m || !sender.tab) return;
   if (m.type === "fl-captured") {                       // 内容脚本已经把数据存好了
     for (const [id, s] of tabs) if (id === sender.tab.id && s.kind === m.kind) setTimeout(() => finish(id), 800);

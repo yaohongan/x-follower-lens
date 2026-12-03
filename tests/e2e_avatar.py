@@ -58,7 +58,7 @@ with sync_playwright() as p:
     pg.evaluate("document.querySelectorAll('article').forEach(a=>{const d=document.createElement('div');a.append(d)})"); pg.wait_for_timeout(800)
     check("重复渲染不叠加",all(x["n"]==1 and x["nfx"]<=1 for x in pg.evaluate(JS) if x))
     # ---- 打开"让头像转起来":按流速转,速度 12/6/4/2.4/1.4 秒 ----
-    pop=ctx.new_page(); pop.goto(f"chrome-extension://{eid}/popup.html"); pop.wait_for_timeout(600)
+    pop=ctx.new_page(); pop.goto(f"chrome-extension://{eid}/popup.html?all=1"); pop.wait_for_timeout(600)
     check("弹窗:\"让头像转起来\"默认关闭",pop.evaluate("!document.querySelector('input[data-key=avatarSpin]').checked"))
     pop.click('input[data-key=avatarSpin]'); pop.wait_for_timeout(300); pg.bring_to_front(); pg.wait_for_timeout(1500)
     sp=pg.evaluate(JS)

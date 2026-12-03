@@ -5,7 +5,7 @@ from playwright.sync_api import sync_playwright
 EXT=os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 EXE=os.environ.get("CHROMIUM","/Users/yaohongan/Library/Caches/ms-playwright/chromium-1234/chrome-mac-arm64/Google Chrome for Testing.app/Contents/MacOS/Google Chrome for Testing")
 eid="".join(chr(ord("a")+int(c,16)) for c in hashlib.sha256(EXT.encode()).hexdigest()[:32])
-now=time.time(); ago=lambda h: time.strftime("%a %b %d %H:%M:%S +0000 %Y", time.gmtime(now-h*3600))
+now=time.time()+25; ago=lambda h: time.strftime("%a %b %d %H:%M:%S +0000 %Y", time.gmtime(now-h*3600))
 def user(h,f): return {"__typename":"User","rest_id":h,"core":{"screen_name":h,"name":h,"created_at":"Mon Jan 01 00:00:00 +0000 2016"},"relationship_counts":{"followers":f,"following":10}}
 # 同一作者 star:3 条发出两天的老推文(浏览 1000/2000/3000,中位数 2000)+ 1 条 2 小时前的新推文(浏览 6000 → 已是平时的 3 倍)
 # 另一作者 solo:只有 1 条,没有历史 → 悬停卡里没有"比 TA 平时"
@@ -38,7 +38,7 @@ with sync_playwright() as p:
     c1=tip('article:nth-of-type(2) .fl-flow')
     check("发出两天的老推文:「比 TA 平时」不写还在涨",c1 and "比 TA 平时" in c1 and "还在涨" not in c1,c1)
     check("悬停卡里不再出现破圈倍数/圈内/粉丝",all(k not in c0 for k in ("破圈","圈内","作者粉丝")),c0)
-    pop=ctx.new_page(); pop.goto(f"chrome-extension://{eid}/popup.html"); pop.wait_for_timeout(600)
+    pop=ctx.new_page(); pop.goto(f"chrome-extension://{eid}/popup.html?all=1"); pop.wait_for_timeout(600)
     check("弹窗:没有「破圈倍数」「计算口径」旧选项",pop.evaluate("document.querySelectorAll('input[data-key=flowReach],input[data-key=flowMode]').length")==0)
     check("无页面报错",not errs,errs)
     ctx.close()

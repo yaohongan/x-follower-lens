@@ -58,7 +58,7 @@ addEventListener("load",function(){{var x=new XMLHttpRequest();x.open("GET","/i/
         pg=ctx.new_page(); pg.on("pageerror",lambda e:errs.append(str(e))); pg.goto("https://x.com/"+path); return pg
     BAR="document.querySelector('.fl-fans-bar')?document.querySelector('.fl-fans-bar').innerText.replace(/\\n/g,' '):''"
     # ---- 0. 默认关:打开粉丝页不自己滚,不出遮罩;再从弹窗打开开关供后面的测试用 ----
-    pop0=ctx.new_page(); pop0.goto(f"chrome-extension://{eid}/popup.html"); pop0.wait_for_timeout(500)
+    pop0=ctx.new_page(); pop0.goto(f"chrome-extension://{eid}/popup.html?all=1"); pop0.wait_for_timeout(500)
     check("弹窗:自动加载默认关",pop0.evaluate("!document.querySelector('input[data-key=fansAuto]').checked"))
     pg=go("offowner/followers"); pg.wait_for_timeout(3500)
     check("默认关:打开粉丝页不自己滚、没有遮罩,按钮是「自动加载全部」",pg.evaluate("!document.getElementById('fl-auto-overlay')") and pg.evaluate("document.querySelector('.fl-auto-btn').textContent")=="自动加载全部" and count.get("off",0)<=1,count.get("off"))
@@ -90,7 +90,7 @@ addEventListener("load",function(){{var x=new XMLHttpRequest();x.open("GET","/i/
     check("点遮罩上的「取消」:停下,提示「已取消」,遮罩消失,之后不再有请求",("已取消" in txt) and pg.evaluate("!document.getElementById('fl-auto-overlay')") and n1==n2,(txt,n1,n2))
     pg.close()
     # ---- 4. 增量:统计完整过之后,再打开只补新增 ----
-    pop=ctx.new_page(); pop.goto(f"chrome-extension://{eid}/popup.html"); pop.wait_for_timeout(500)
+    pop=ctx.new_page(); pop.goto(f"chrome-extension://{eid}/popup.html?all=1"); pop.wait_for_timeout(500)
     seed=lambda owner,prefix,n:{owner:{"ts":1,"full":1,"rows":{f"{prefix}_{i}":[fol(i),100,0,1,0] for i in range(n)}}}
     pop.evaluate("(s)=>chrome.storage.local.set({fl_fans:s})",{**seed("incowner","inc",140),**seed("inc2owner","inc",140)})
     pop.wait_for_timeout(300)

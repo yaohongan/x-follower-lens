@@ -41,7 +41,7 @@ with sync_playwright() as p:
     tip=pg.evaluate("document.getElementById('fl-tip').innerText")
     check("悬停卡有'内容方向'一行",("内容方向" in tip) and ("Web3" in tip),tip.replace("\n"," | "))
     pg.mouse.move(2,2)
-    pop=ctx.new_page(); pop.goto(f"chrome-extension://{eid}/popup.html"); pop.wait_for_timeout(600)
+    pop=ctx.new_page(); pop.goto(f"chrome-extension://{eid}/popup.html?all=1"); pop.wait_for_timeout(600)
     pop.fill("#customDomains","电商=直播,带货,选品"); pop.wait_for_timeout(900)
     pg.bring_to_front(); pg.wait_for_timeout(1500)
     d=pg.evaluate(dom); print(d)

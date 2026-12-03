@@ -56,7 +56,7 @@ with sync_playwright() as p:
     check("反复打开/用按钮关闭后,Esc 仍然只关一次、不报错",pg.evaluate("!document.getElementById('fl-fans-modal')") and not errs,errs)
     # ---- 名片图标关掉后,推文复盘图标仍然在 ----
     eid="".join(chr(ord("a")+int(c,16)) for c in hashlib.sha256(EXT.encode()).hexdigest()[:32])
-    pop=ctx.new_page(); pop.goto(f"chrome-extension://{eid}/popup.html"); pop.wait_for_timeout(600)
+    pop=ctx.new_page(); pop.goto(f"chrome-extension://{eid}/popup.html?all=1"); pop.wait_for_timeout(600)
     pop.click('input[data-key=cardBtn]'); pop.wait_for_timeout(300); pg.bring_to_front(); pg.wait_for_timeout(1500)
     st=pg.evaluate("(()=>{const r=document.querySelector('.fl-rev-btn'),a=document.querySelector('[data-testid=userActions]');if(!r)return null;const b=r.getBoundingClientRect(),m=a.getBoundingClientRect();return {noCard:!document.querySelector('.fl-card-btn'),first:r.parentElement.firstElementChild===r,dy:Math.round((b.top+b.height/2)-(m.top+m.height/2))}})()")
     check("关掉「生成名片按钮」:推文复盘图标仍然在那排按钮最左边,并且和旁边按钮同一行",st and st["noCard"] and st["first"] and abs(st["dy"])<=1,st)

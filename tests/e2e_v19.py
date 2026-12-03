@@ -61,7 +61,7 @@ with sync_playwright() as p:
 
     cls=pg.evaluate("[...document.querySelectorAll('article')].map(a=>[a.classList.contains('fl-vip'),a.classList.contains('fl-dimreply')])")
     check("评论区:大 V(5 万粉,关注 100)的回复高亮;主推文本身不高亮;低质量默认不淡化",cls[3]==[True,False] and cls[0]==[False,False] and all(not c[1] for c in cls),cls)
-    pop=ctx.new_page(); pop.goto(f"chrome-extension://{eid}/popup.html"); pop.wait_for_timeout(600)
+    pop=ctx.new_page(); pop.goto(f"chrome-extension://{eid}/popup.html?all=1"); pop.wait_for_timeout(600)
     check("弹窗:评论区高亮默认开、淡化默认关、粉丝统计条默认开",pop.evaluate("(()=>{const q=k=>document.querySelector('input[data-key='+k+']').checked;return q('replyMark')&&!q('replyDim')&&q('fansBar')})()"))
     pop.click('input[data-key=replyDim]'); pop.wait_for_timeout(300); pg.bring_to_front(); pg.wait_for_timeout(1200)
     cls=pg.evaluate("[...document.querySelectorAll('article')].map(a=>a.classList.contains('fl-dimreply'))")

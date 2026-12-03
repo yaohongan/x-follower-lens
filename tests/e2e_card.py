@@ -63,7 +63,7 @@ with sync_playwright() as p:
     check("找不到那排按钮(X 改版)时:退回放在用户名块后面,仍然只是个小图标",pg2.evaluate("(()=>{const b=document.querySelector('.fl-card-btn');return !!b&&b.textContent.trim()===''&&b.previousElementSibling.dataset.testid==='UserName'&&b.getBoundingClientRect().width<=32})()"))
     pg2.close()
     check("不是个人主页:没有按钮",pg.evaluate("!document.querySelector('.fl-card-btn')"))
-    pop=ctx.new_page(); pop.goto(f"chrome-extension://{eid}/popup.html"); pop.wait_for_timeout(600)
+    pop=ctx.new_page(); pop.goto(f"chrome-extension://{eid}/popup.html?all=1"); pop.wait_for_timeout(600)
     check("弹窗:生成名片按钮默认勾选",pop.evaluate("document.querySelector('input[data-key=cardBtn]').checked"))
     pop.click('input[data-key=cardBtn]'); pop.wait_for_timeout(300)
     pg.goto("https://x.com/coder"); pg.wait_for_timeout(2500)

@@ -113,7 +113,9 @@
   function loadHist() {
     if (histLoaded) return Promise.resolve();
     if (!histP) histP = (storage ? storage.get(HIST_KEY) : Promise.resolve({})).then((res) => {
-      hist = (res && res[HIST_KEY]) || {};
+      const raw = (res && res[HIST_KEY]) || {};
+      hist = {};
+      for (const h in raw) { const a = P.decHist(raw[h]); if (a.length) hist[h] = a; }
       histLoaded = true;
       for (const [h, p] of histPending) mergePoint(h, p);
       histPending.clear();
@@ -155,7 +157,12 @@
           .slice(0, handles.length - HIST_MAX_USERS)
           .forEach((h) => delete hist[h]);
       }
-      out[HIST_KEY] = hist;
+      const enc = {};
+      for (const h in hist) enc[h] = P.encHist(hist[h]);
+      out[HIST_KEY] = enc;
+      // 弹窗只需要两样:记了多少个账号、你自己那一条。单独存一个很小的键,弹窗就不用去读整份历史
+      const meKey = meLast && Object.keys(hist).find((k) => k.toLowerCase() === meLast.toLowerCase());
+      out.fl_meta = { n: Object.keys(hist).length, me: meLast || "", meHist: meKey ? hist[meKey] : [], at: Date.now() };
     }
     if (domDirty) {
       domDirty = false;
@@ -273,7 +280,13 @@
       if (v === null || v === 500000 || (v < 1000 && !/[KkMm万wW]$/.test(tx))) continue;
       best = { v };
     }
-    if (!best) return;
+    if (!best) {
+      // 页面上没有累计数:可能是还没渲染完,也可能是已经达标(X 把页面换成了「让帖子开始为你赚取收益 / 申请加入 / 下一步」)
+      const txt = main.innerText || "";
+      if (ai < 0 && /申请审核中|账户审核|感谢提交|under review|in review/i.test(txt)) noteRewardState("pending");
+      else if (ai < 0 && /让帖子开始为你赚取收益|申请加入原创内容奖励|start earning|apply to join|apply for/i.test(txt)) noteRewardState("eligible");
+      return;
+    }
     const now = Date.now();
     if (best.v === rewardLast.v && now - rewardLast.at < 30 * 60e3) return;
     rewardLast = { v: best.v, at: now };
@@ -288,6 +301,17 @@
       if (dk) rec.days[dk] = { v: best.v, at: now };
       const keys = Object.keys(rec.days).sort();
       while (keys.length > 120) delete rec.days[keys.shift()];
+      storage.set({ fl_reward: rec }, () => tellDone("reward"));
+    }).catch(() => {});
+  }
+  let stateLast = 0;
+  function noteRewardState(state) {
+    const now = Date.now();
+    if (now - stateLast < 30 * 60e3) { tellDone("reward"); return; }
+    stateLast = now;
+    storage.get("fl_reward").then((o) => {
+      const rec = o.fl_reward || { days: {} };
+      rec.state = state; rec.stateAt = now;
       storage.set({ fl_reward: rec }, () => tellDone("reward"));
     }).catch(() => {});
   }
