@@ -101,15 +101,11 @@
       const pays = ps && ps.payments.length
         ? `<table class="dtab"><thead><tr><th>发放日期</th><th></th><th>金额</th></tr></thead><tbody>${ps.payments.map((p) => `<tr><td>${md(p.d)}</td><td></td><td>${money(p.a)}</td></tr>`).join("")}</tbody></table>`
         : `<p class="fine">还没有发放记录。</p>`;
-      let est = "";
-      if (ps && ps.est !== null) est = `<p class="eta">按上次发放折算,本期目前约 <b>${money(ps.est)}</b>,照这个速度整期约 <b>${money(ps.projected)}</b>(粗估,X 说不同订阅等级的用户看到你的内容价值不同)。</p>`;
-      else est = `<p class="eta mute">第一次收到发放之后,会按那次的发放金额折算,估算本期大概能拿多少。现在只显示曝光,不乱估数字。</p>`;
-      const warn = ps && ps.below ? `<p class="eta warn">⚠ 照现在的速度,整期约 ${money(ps.projected)},低于 ${money(ps.min)} 的最低发放额。按 X 页面的说明,不足的这一期<b>不发放,也不累计到下期</b>。</p>` : "";
       const over = ps && ps.overdue ? `<p class="eta mute">已经到了发放日,在等 X 更新下一期的日期。点右上角刷新看看。</p>` : "";
       body = `<div class="status ok slim"><div class="status-h">${ICON.check}<b>原创内容奖励已启用</b></div></div>
 <div class="kpi"><div><small>累计发放</small><b>${ps && ps.total !== null ? money(ps.total) : "—"}</b></div><div><small>下次发放</small><b>${ps ? md(ps.next) : "—"}</b></div><div><small>还有</small><b>${ps && ps.daysLeft !== null ? ps.daysLeft + " 天" : "—"}</b></div></div>
 ${ps && ps.dayIdx ? `<div class="prog sp"><span class="sub2">本期第 <b>${ps.dayIdx}</b> / ${ps.period} 天</span><span class="sub2">蓝 V 曝光 <b>${fmtK(ps.sumV)}</b>${ps.expected ? ` · 记了 ${ps.known}/${ps.expected} 天` : ""}</span></div><div class="pbar"><i style="width:${prog}%"></i></div>` : ""}
-${over}${warn}${est}${pays}
+${over}${pays}
 <p class="fine">每两周结算一次,最低发放 ${ps ? money(ps.min) : "$30"},不足不发放且不累计(以 X 页面为准)。发放日每个人不一样,插件按页面上的「下次发放日期」算本期。</p>`;
     } else if (rw.phase === "pending") {
       body = `<div class="status ok"><div class="status-h">${ICON.check}<b>已达标,申请审核中</b></div>
@@ -138,6 +134,33 @@ ${over}${warn}${est}${pays}
 <p class="fine">${rw.n ? "" : ""}柱子是相邻两天累计数的差(净变化,含到期移出),不是当天新增。</p>`;
     }
     return `<div class="card">${head}${body}</div>`;
+  }
+
+  // ---- 卡片:本期收益预估 ----
+  const usd = (v) => "$" + (v >= 100 ? Math.round(v).toLocaleString() : v >= 10 ? v.toFixed(0) : v.toFixed(2));
+  function incomeCard(c) {
+    const { r, now } = c;
+    const rw = P.rewardSummary(r.fl_reward, now);
+    if (!rw || rw.phase !== "joined") return "";
+    const fc = P.incomeForecast(r.fl_reward, r.fl_daily, now);
+    const cls = fc && fc.confidence ? (fc.confidence === "低" ? "lo" : fc.confidence === "中" ? "mid" : "hi") : "";
+    const head = `<div class="card-h"><div><b>本期收益预估</b><small>按本期蓝 V 曝光和发放记录推算</small></div><div class="card-act">${fc && fc.confidence ? `<span class="conf c-${cls}">把握:${fc.confidence}</span>` : ""}<button type="button" class="ic" data-act="refresh" title="现在去 X 读一次最新数据">${ICON.refresh}</button></div></div>`;
+    if (!fc || fc.mode === "none") return `<div class="card">${head}<div class="empty">本期还没有每日曝光数据。点右上角刷新,或打开一次 X 的「账号分析」页,就能开始估算。</div></div>`;
+    const verdict = fc.verdict === "likely" ? `<p class="eta">✓ 照这个速度,大概率能过 ${usd(fc.min)} 的最低发放额。</p>`
+      : fc.verdict === "unlikely" ? `<p class="eta warn">⚠ 照这个速度,整期不到 ${usd(fc.min)}:按 X 页面的说明,不足的这一期<b>不发放,也不累计到下期</b>。</p>`
+      : `<p class="eta mute">能不能过 ${usd(fc.min)} 还不确定:预计区间 ${usd(fc.full.low)} – ${usd(fc.full.high)},门槛落在区间里。</p>`;
+    const cover = Math.min(100, fc.coverage * 100);
+    const rv = P.forecastReview(r.fl_reward.joined.payments, r.fl_fc)[0];
+    const review = rv ? `<p class="fine">上一次(${md(rv.d)}发放):当时估 ${usd(rv.mid)}(区间 ${usd(rv.low)} – ${usd(rv.high)}),实际 <b>${usd(rv.actual)}</b>,${rv.inRange ? "落在区间内" : "在区间外"}${rv.err !== null ? `,偏差 ${rv.err >= 0 ? "+" : ""}${Math.round(rv.err * 100)}%` : ""}。</p>` : "";
+    const note = fc.mode === "prior"
+      ? `<p class="fine">没有官方单价。这里的单价来自社区的说法(每千次合格曝光 $0.55 ~ $1.27,中位 $0.79;是一家卖排期工具的公司报的,无法验证),合格曝光 = 蓝 V 曝光 × ${Math.round(fc.f * 100)}%(${fc.fMeasured ? `按你加入前 ${fc.fN} 天的数据测出来的` : "没测到足够的数据,先按 70% 假设"})。另有旧分成计划的说法是每千次约 1 美分,如果新计划也是这个量级,这一期会不到 ${usd(fc.min)}。<b>以 ${md(fc.next)} 的实际发放为准</b>,发放后这里会改用你自己的真实单价。</p>`
+      : `<p class="fine">按你自己的发放折算:每 1000 次蓝 V 曝光约 ${usd(fc.per.mid * 1000)}(来自 ${fc.payN} 笔发放${fc.payN < 2 ? ",只有一笔,区间先按 ±50%" : ""})。每期单价会有波动,<b>以实际发放为准</b>。</p>`;
+    return `<div class="card">${head}
+<div class="prog"><div class="big">≈ ${usd(fc.full.mid)}<small> 整期 · 区间 ${usd(fc.full.low)} – ${usd(fc.full.high)}</small></div></div>
+<div class="sub"><span>已过 ${fc.dayIdx} / ${fc.period} 天 · 到今天约 ${usd(fc.soFar.mid)}</span><span>蓝 V 曝光预计 ${fmtK(fc.vFull)}</span></div>
+<div class="pbar"><i style="width:${cover}%"></i></div>
+<div class="sub"><span>要拿到 ${usd(fc.min)},本期蓝 V 曝光约需 ${fmtK(fc.needV)}(单价取低端则需 ${fmtK(fc.needVLow)})</span></div>
+${verdict}${review}${note}</div>`;
   }
 
   // ---- 卡片:每日曝光(整体 / 蓝 V,来自账号分析页)----
@@ -195,6 +218,7 @@ ${top.length ? `<table class="dtab"><thead><tr><th>回复了谁</th><th></th><th
   // 数据页的卡片注册表:每张卡自带名字和画法,按这个顺序排。以后加新内容(比如本期收益)就是往这里加一项
   const CARDS = [
     { id: "reward", name: "原创内容奖励", render: rewardCard },
+    { id: "income", name: "本期收益预估", render: incomeCard },
     { id: "daily", name: "每日曝光", render: dailyCard },
     { id: "replies", name: "回复复盘", render: (c) => replyCard(c.sum.replies || [], c.now) },
     { id: "followers", name: "粉丝增长", render: (c) => followerCard({ me: c.r.fl_me, meHist: c.sum.meHist }, c.now) },
@@ -207,13 +231,15 @@ ${top.length ? `<table class="dtab"><thead><tr><th>回复了谁</th><th></th><th
   let refreshing = 0;
   function renderInsight() {
     // 只读几个很小的键。整份粉丝数历史(约 2MB)弹窗不碰:「记了多少个账号」和你自己那一条由内容脚本另存在 fl_meta 里
-    chrome.storage.local.get(["fl_reward", "fl_daily", "fl_me"], (r) => {
+    chrome.storage.local.get(["fl_reward", "fl_daily", "fl_me", "fl_fc"], (r) => {
       // 大数据在后台的 IndexedDB 里:只要一个小摘要(记了多少个账号、你自己那一条、最近的回复)
       chrome.runtime.sendMessage({ type: "db-summary", me: r.fl_me || "" }, (sum) => {
       void chrome.runtime.lastError;
       sum = sum || { n: 0, meHist: [], replies: [] };
       const now = Date.now();
       const c = { r, sum, now };
+      const snap = P.snapshotForecast(r.fl_reward, r.fl_daily, r.fl_fc, now);   // 存一份当期的预估,发放之后拿来和实际对比
+      if (snap) { r.fl_fc = snap; chrome.storage.local.set({ fl_fc: snap }); }
       const hidden = String((settings && settings.cardsHidden) || "").split(",");
       let html = CARDS.filter((k) => !hidden.includes(k.id)).map((k) => k.render(c)).join("");
       if (refreshing && now - refreshing < 45000) html = `<div class="toast">正在后台打开 X 的奖励页和账号分析页读取,几秒后自动更新…</div>` + html;

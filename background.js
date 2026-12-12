@@ -73,7 +73,9 @@ function tryAuto(need) {
 
 // 后台定时检查:不用打开 X 也会每天自己读一次
 function checkDue() {
-  chrome.storage.local.get(["fl_reward", "fl_daily"], (o) => {
+  chrome.storage.local.get(["fl_reward", "fl_daily", "fl_fc"], (o) => {
+    const snap = P.snapshotForecast(o.fl_reward, o.fl_daily, o.fl_fc, Date.now());   // 每次定时检查顺手存一份本期收益预估快照(发放后对比用)
+    if (snap) chrome.storage.local.set({ fl_fc: snap });
     const need = P.autoNeed(o.fl_reward, o.fl_daily, Date.now());
     if (need.length) tryAuto(need);
   });

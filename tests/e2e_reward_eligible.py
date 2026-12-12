@@ -47,6 +47,17 @@ with sync_playwright() as p:
     pop.reload(); pop.wait_for_timeout(800)
     txt=pop.evaluate("document.getElementById('insight').innerText.replace(/\\s+/g,' ')")
     check("弹窗:写「原创内容奖励已启用」和下次发放日、还有 6 天;不再有「申请审核中」「去申请」",("原创内容奖励已启用" in txt) and ("还有 6 天" in txt) and ("申请审核中" not in txt) and ("去申请" not in txt),txt[:300])
+    # 5. 本期收益预估:有每日曝光就出金额(区间 + 把握低),并写明以实际发放为准
+    import datetime
+    dl={(datetime.datetime.utcnow()-datetime.timedelta(days=k)).strftime("%Y-%m-%d"):{"t":20000,"v":10000} for k in range(1,60)}
+    pop.evaluate("(a)=>new Promise(r=>chrome.storage.local.set({fl_daily:a},r))",{"at":int(time.time()*1000),"days":dl})
+    pop.reload(); pop.wait_for_timeout(900)
+    txt=pop.evaluate("document.getElementById('insight').innerText.replace(/\\s+/g,' ')")
+    check("弹窗「本期收益预估」:有金额(≈ $)、区间、「把握:低」、要拿到 $30 需要的曝光",all(s in txt for s in ("本期收益预估","≈ $","区间","把握:低","要拿到 $30")),txt[:500])
+    check("第一笔发放前:写明没有官方单价、社区说法、旧计划约 1 美分的可能、以实际发放为准",all(s in txt for s in ("没有官方单价","社区的说法","1 美分","实际发放为准")),txt[-400:])
+    fc=pop.evaluate("new Promise(r=>chrome.storage.local.get('fl_fc',o=>r(o.fl_fc)))")
+    check("预估快照已存(发放之后用来和实际对比)",bool(fc) and all(v.get("mode")=="prior" for v in fc.values()),fc)
+    pop.evaluate("(a)=>new Promise(r=>chrome.storage.local.set({fl_hideprobe:1},r))",{})
     ctx.close()
 print("ALL PASS" if ok else "SOME FAIL")
 

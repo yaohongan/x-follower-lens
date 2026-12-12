@@ -144,3 +144,8 @@ textarea:focus { outline: none; border-color: var(--accent); }
 .eta.warn { background: rgba(244,33,46,.10); color: #c0202b; }
 .eta.mute { background: var(--card); color: var(--muted); }
 @media (prefers-color-scheme: dark) { .eta.warn { color: #ff7a82; } }
+.conf { font-size: 11px; font-weight: 700; padding: 2px 8px; border-radius: 999px; margin-right: 4px; }
+.conf.c-lo { background: rgba(244,164,0,.16); color: #a86a00; }
+.conf.c-mid { background: rgba(29,155,240,.14); color: var(--accent); }
+.conf.c-hi { background: var(--okbg); color: var(--ok); }
+@media (prefers-color-scheme: dark) { .conf.c-lo { color: #ffc24d; } }

@@ -687,6 +687,89 @@
     return { total: j.total, next: j.next || "", daysLeft, dayIdx, period: PERIOD, overdue, sumV, sumT, known, expected, payments: pays.slice(-5).reverse(), rate, est, projected, min: MIN, below: projected !== null && projected < MIN, at: j.at || 0 };
   }
 
+  // ---- 本期收益预估 ----
+  // 收益 = 合格曝光 × 单价。合格曝光能从你自己的数据推出来;单价 X 没公布过,所以:
+  //   第一笔发放之前:用社区的说法给一个「区间」,明确标「把握低」,并反推「要过最低发放额需要多少曝光」(这一项是准的);
+  //   有了发放记录:改用你自己的真实单价(发放金额 ÷ 那一期蓝 V 曝光),区间按你自己的波动算,每期还会对比「估的 vs 实际」。
+  // 社区的说法(每千次合格曝光多少美元):Circleboom 文章称中位数 $0.79,多数在 $0.55~$1.27。它是卖排期工具的公司,没写样本,无法验证;
+  // 旧的分成计划有创作者说每百万曝光 $8~12(每千次约 1 美分),差了近 100 倍。X 官方没有公布过。
+  const PRIOR_PER_K = { low: 0.55, mid: 0.79, high: 1.27 };
+  const DEFAULT_QUAL = 0.7;
+  const medianOf = (a) => { const s = a.slice().sort((x, y) => x - y); return s[Math.floor(s.length / 2)]; };
+  // 合格曝光 ÷ 蓝 V 曝光:取加入前每天「奖励累计的变化」除以「当天蓝 V 曝光」的中位数(去重、只算原创、只算首页,所以小于 1)。样本不够就按 70% 假设
+  function qualRatio(rec, daily) {
+    const days = (rec && rec.days) || {}, dd = (daily && daily.days) || {};
+    const rs = [];
+    for (const d of Object.keys(days)) {
+      const p = dayKey(Date.parse(d + "T00:00:00Z") - 864e5);
+      if (!days[p] || !dd[d] || !(dd[d].v > 0)) continue;
+      const diff = days[d].v - days[p].v;
+      if (diff > 0) rs.push(diff / dd[d].v);
+    }
+    if (rs.length < 4) return { f: DEFAULT_QUAL, n: rs.length, measured: false };
+    return { f: Math.min(1, Math.max(0.3, medianOf(rs))), n: rs.length, measured: true };
+  }
+  // 一笔发放对应的「每蓝 V 曝光多少美元」:发放金额 ÷ 那一期(发放日前 14 天)的蓝 V 曝光;那一期的每日曝光记得不够全就返回 null
+  function payRate(p, dd) {
+    if (!p || !(p.a > 0)) return null;
+    const pe = Date.parse(p.d + "T00:00:00Z"), DAY = 864e5;
+    let sv = 0, k = 0;
+    for (let ms = pe - 14 * DAY; ms < pe; ms += DAY) { const d = dd[dayKey(ms)]; if (d) { sv += d.v; k++; } }
+    return k >= 11 && sv > 0 ? p.a / sv : null;
+  }
+  function incomeForecast(rec, daily, now) {
+    const ps = payoutSummary(rec, daily, now);
+    if (!ps || !ps.dayIdx) return null;
+    const dd = (daily && daily.days) || {};
+    const q = qualRatio(rec, daily);
+    const out = { period: ps.period, dayIdx: ps.dayIdx, daysLeft: ps.daysLeft, known: ps.known, expected: ps.expected, sumV: ps.sumV, min: ps.min, next: ps.next, f: q.f, fMeasured: q.measured, fN: q.n, mode: "none" };
+    if (!(ps.known > 0)) return out;                       // 本期还没有每日曝光
+    out.vFull = (ps.sumV / ps.known) * ps.period;          // 整期蓝 V 曝光预计(按已记天数的日均)
+    const rs = (rec.joined.payments || []).map((p) => payRate(p, dd)).filter((x) => x !== null);
+    let per;                                               // 每蓝 V 曝光多少美元
+    if (rs.length) {
+      const mid = medianOf(rs);
+      per = rs.length >= 2 ? { low: Math.min(...rs), mid, high: Math.max(...rs) } : { low: mid * 0.5, mid, high: mid * 1.5 };   // 只有一笔:没法知道波动,先留 ±50%
+      out.mode = "calibrated"; out.confidence = rs.length >= 3 ? "高" : "中"; out.payN = rs.length;
+    } else {
+      per = { low: PRIOR_PER_K.low / 1000 * q.f, mid: PRIOR_PER_K.mid / 1000 * q.f, high: PRIOR_PER_K.high / 1000 * q.f };
+      out.mode = "prior"; out.confidence = "低";
+    }
+    out.per = per;
+    out.soFar = { low: ps.sumV * per.low, mid: ps.sumV * per.mid, high: ps.sumV * per.high };
+    out.full = { low: out.vFull * per.low, mid: out.vFull * per.mid, high: out.vFull * per.high };
+    out.needV = ps.min / per.mid;                          // 按中位单价,拿到最低发放额需要的整期蓝 V 曝光
+    out.needVLow = ps.min / per.low;                       // 单价取低端时需要的
+    out.coverage = out.vFull / out.needV;                  // 预计曝光 ÷ 所需曝光
+    out.verdict = out.full.low >= ps.min ? "likely" : out.full.high < ps.min ? "unlikely" : "maybe";
+    return out;
+  }
+  // 每天(popup 打开时、后台定时检查时)把当期的预估存一份快照,发放之后拿来和实际对比。fc: { 发放日: { dayIdx, low, mid, high, mode, at } }
+  function snapshotForecast(rec, daily, fc, now) {
+    const f = incomeForecast(rec, daily, now);
+    if (!f || f.mode === "none" || !f.next) return null;
+    const cur = (fc || {})[f.next];
+    if (cur && cur.dayIdx > f.dayIdx) return null;        // 保留这一期里最晚(最准)的那一份
+    if (cur && cur.dayIdx === f.dayIdx && Math.abs(cur.mid - f.full.mid) <= Math.max(0.01, cur.mid * 0.01)) return null;   // 没变化就不重复写
+    const out = Object.assign({}, fc || {});
+    out[f.next] = { dayIdx: f.dayIdx, low: f.full.low, mid: f.full.mid, high: f.full.high, mode: f.mode, at: now };
+    const keys = Object.keys(out).sort();
+    while (keys.length > 8) delete out[keys.shift()];
+    return out;
+  }
+  // 发放后:把当时的预估和实际发的对比。发放日期和预估快照的日期差 2 天以内就算同一期
+  function forecastReview(payments, fc) {
+    const out = [];
+    for (const p of payments || []) {
+      const t = Date.parse(p.d + "T00:00:00Z");
+      const key = Object.keys(fc || {}).find((k) => Math.abs(Date.parse(k + "T00:00:00Z") - t) <= 2 * 864e5);
+      if (!key) continue;
+      const s = fc[key];
+      out.push({ d: p.d, actual: p.a, mid: s.mid, low: s.low, high: s.high, mode: s.mode, dayIdx: s.dayIdx, err: s.mid > 0 ? (p.a - s.mid) / s.mid : null, inRange: p.a >= s.low && p.a <= s.high });
+    }
+    return out.sort((a, b) => (a.d < b.d ? 1 : -1));
+  }
+
   // 粉丝数历史的存储格式:每个账号一串「分钟(36进制):粉丝数(36进制)」用 ; 隔开。
   // 原来是 [[时间戳, 粉丝数], ...] 的嵌套数组:3000 个账号 × 24 个点 = 7 万多个小数组,Chrome 每次读写都要逐个转换,弹窗和页面都会被拖慢;
   // 换成每个账号一个字符串,转换量少两个数量级,体积也小一半。读的时候两种格式都认。
@@ -721,7 +804,7 @@
     return { score, hot: score >= 4, ageMin, perMin, why };
   }
 
-  const api = { parseDateText, parseJoinedPage, payoutSummary, radarOf, encHist, decHist, parseCount, rewardSummary, rewardDayFor, autoNeed, parseOverviewDaily, rewardDaily, followerEta, FOLLOW_LADDER, pickDomains, tweetDomains, parseCustomDomains, DOMAINS, FLOW_TIERS, flowOf, trendOf, fmtRate, DEFAULTS, mergeSettings, extract, tags, tier, fmt, fmtRatio, ratioOf, engagementOf, shouldDim, deltaFrom, qualityScore, fmtPace, usualViews, statusOf, parseFansLines, fansBandNames, fansSummary, FOLLOW_FILTERS, FOLLOW_SORTS, followsSummary, tweetsSummary };
+  const api = { qualRatio, incomeForecast, snapshotForecast, forecastReview, PRIOR_PER_K, parseDateText, parseJoinedPage, payoutSummary, radarOf, encHist, decHist, parseCount, rewardSummary, rewardDayFor, autoNeed, parseOverviewDaily, rewardDaily, followerEta, FOLLOW_LADDER, pickDomains, tweetDomains, parseCustomDomains, DOMAINS, FLOW_TIERS, flowOf, trendOf, fmtRate, DEFAULTS, mergeSettings, extract, tags, tier, fmt, fmtRatio, ratioOf, engagementOf, shouldDim, deltaFrom, qualityScore, fmtPace, usualViews, statusOf, parseFansLines, fansBandNames, fansSummary, FOLLOW_FILTERS, FOLLOW_SORTS, followsSummary, tweetsSummary };
   if (typeof module !== "undefined") module.exports = api;
   else root.FollowerLensParse = api;
 })(typeof window !== "undefined" ? window : globalThis);
