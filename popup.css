@@ -137,3 +137,10 @@ textarea:focus { outline: none; border-color: var(--accent); }
 .ic svg { display: block; width: 16px; height: 16px; flex: none; }
 .more { border: 0 !important; }
 .all .pane { display: block; }
+.status.slim { padding: 8px 12px; margin-bottom: 4px; }
+.prog.sp { margin-top: 10px; align-items: baseline; gap: 8px; }
+.sub2 { color: var(--muted); font-size: 11.5px; }
+.sub2 b { color: var(--fg); font-weight: 700; }
+.eta.warn { background: rgba(244,33,46,.10); color: #c0202b; }
+.eta.mute { background: var(--card); color: var(--muted); }
+@media (prefers-color-scheme: dark) { .eta.warn { color: #ff7a82; } }

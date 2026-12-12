@@ -15,6 +15,7 @@
     cardBtn: true,        // 个人主页上显示「生成名片」按钮
     replyMark: true,      // 评论区:大 V 回复高亮
     replyDim: false,      // 评论区:疑似互粉号/低活跃号的回复淡化(默认关)
+    cardsHidden: "",     // 弹窗「数据」页里隐藏的卡片 id(逗号分隔):reward / daily / replies / followers
     radar: true,          // 回复机会雷达:时间线里「刚发、正在起量、作者粉丝多、方向对口」的帖子标 🎯,值得早点去回复
     radarMinFollowers: 5000,   // 作者至少这么多粉丝才标
     radarWindow: 60,      // 发出多少分钟以内才标
@@ -523,6 +524,8 @@
   const dayKey = (ms) => new Date(ms).toISOString().slice(0, 10);   // 和 X 的统计日一样按 UTC 划分
   // rec: { target, v, at, days: { "YYYY-MM-DD": { v, at } } }。累计数是「过去 90 天」滚动的,相邻两天的差 = 净变化(含到期移出),不是当天新增
   function rewardSummary(rec, now) {
+    // 已加入计划:奖励页变成「累计收益发放 / 下次发放日期」,没有累计曝光数了。以后只看发放信息(见 payoutSummary)
+    if (rec && rec.state === "joined" && rec.joined && (rec.stateAt || 0) >= (rec.at || 0)) return { phase: "joined", eligible: true, reached: true, stateAt: rec.stateAt || 0, at: rec.at || 0, v: rec.v || 0, target: rec.target || 500000, pct: 100, remain: 0, bars: [], n: 0, avg: null, etaDays: null, stale: false };
     if (!rec || !(rec.v >= 0)) return null;
     const target = rec.target > 0 ? rec.target : 500000;
     const days = rec.days || {};
@@ -553,6 +556,15 @@
   function autoNeed(rw, dl, now) {
     const expect = dayKey(now - 2.5 * 3600e3 - 86400e3);
     const need = [];
+    // 已加入计划:累计数没有了,奖励页只会在「发放日」之后变。平时不去开;发放日过了才去读一次(X 还没更新就一天最多再试一次)。
+    // 账号分析页一次返回约 27 天的每日曝光,所以 3 天读一次就一天都不会漏,不用天天读。
+    if (rw && rw.state === "joined" && rw.joined) {
+      const read = rw.stateAt || 0;
+      const nextMs = rw.joined.next ? Date.parse(rw.joined.next + "T00:00:00Z") : 0;
+      if (!nextMs ? now - read > 86400e3 : (now >= nextMs && now - read > (read < nextMs + 6 * 3600e3 ? 0 : 86400e3)) || now - read > 21 * 86400e3) need.push("reward");
+      if (!dl || !dl.at || now - dl.at > 3 * 86400e3) need.push("daily");
+      return need;
+    }
     const eligibleFresh = rw && (rw.state === "eligible" || rw.state === "pending") && now - (rw.stateAt || 0) < 20 * 3600e3;   // 已达标:今天看过一次就够了,别反复去开页面
     if (!eligibleFresh && (!rw || !rw.days || (!rw.days[expect] && rewardDayFor(now) !== null))) need.push("reward");
     if (!dl || !dl.days || !dl.days[expect]) need.push("daily");
@@ -601,6 +613,80 @@
     return { cur: last[1], perDay, spanDays, next, etaDays: next && perDay > 0 ? Math.ceil((next - last[1]) / perDay) : null };
   }
 
+  // ---- 已加入计划后的奖励页:累计收益发放 / 付款记录 / 下次发放日期 ----
+  const MONTHS = { jan: 1, feb: 2, mar: 3, apr: 4, may: 5, jun: 6, jul: 7, aug: 8, sep: 9, oct: 10, nov: 11, dec: 12 };
+  const pad2 = (n) => String(n).padStart(2, "0");
+  // 页面上的日期写法(英文 Dec 18, 2026 / 2026-12-18 / 2026年12月18日 / 12/18/2026)统一成 YYYY-MM-DD;认不出来返回 null
+  function parseDateText(s) {
+    s = String(s || "").trim();
+    let m, y, mo, d;
+    if ((m = /^(\d{4})[-\/.](\d{1,2})[-\/.](\d{1,2})$/.exec(s))) { y = +m[1]; mo = +m[2]; d = +m[3]; }
+    else if ((m = /^(\d{4})\s*年\s*(\d{1,2})\s*月\s*(\d{1,2})\s*日?$/.exec(s))) { y = +m[1]; mo = +m[2]; d = +m[3]; }
+    else if ((m = /^([A-Za-z]{3,9})\.?\s+(\d{1,2}),?\s+(\d{4})$/.exec(s))) { mo = MONTHS[m[1].slice(0, 3).toLowerCase()]; d = +m[2]; y = +m[3]; }
+    else if ((m = /^(\d{1,2})\s+([A-Za-z]{3,9})\.?,?\s+(\d{4})$/.exec(s))) { d = +m[1]; mo = MONTHS[m[2].slice(0, 3).toLowerCase()]; y = +m[3]; }
+    else if ((m = /^(\d{1,2})\/(\d{1,2})\/(\d{4})$/.exec(s))) { mo = +m[1]; d = +m[2]; y = +m[3]; }
+    else return null;
+    if (!(mo >= 1 && mo <= 12 && d >= 1 && d <= 31 && y >= 2020 && y <= 2100)) return null;
+    return `${y}-${pad2(mo)}-${pad2(d)}`;
+  }
+  const parseMoney = (s) => { const m = /^\s*(?:US)?\$\s*([\d,]+(?:\.\d{1,2})?)\s*$/.exec(String(s || "")); return m ? parseFloat(m[1].replace(/,/g, "")) : null; };
+  // tokens:奖励页上按顺序排列的一个个文字片段。已加入时页面大致是:「$0.00 / 累计收益发放 / 付款 / (付款记录…) / 下次发放日期 / Dec 18, 2026」
+  // 返回 { total, next, payments:[{d,a}], raw } 或 null(不是这种页面)。付款记录我还没见过真实样子(目前是空的),所以按「金额 + 最近的日期」配对,并把原始片段留在 raw 里供排查
+  function parseJoinedPage(tokens) {
+    const t = (tokens || []).map((s) => String(s).trim()).filter(Boolean);
+    const iNext = t.findIndex((s) => /^(下次发放日期|Next payout( date)?)$/i.test(s));
+    const iTotal = t.findIndex((s) => /^(累计收益发放|Total (earnings|payouts?)( paid)?)$/i.test(s));
+    const iPay = t.findIndex((s) => /^(付款|Payments?|Payouts?)$/i.test(s));
+    if (iNext < 0 && iTotal < 0) return null;
+    let total = null;
+    if (iTotal >= 0) {
+      for (let i = iTotal - 1; i >= Math.max(0, iTotal - 3) && total === null; i--) total = parseMoney(t[i]);
+      for (let i = iTotal + 1; i <= Math.min(t.length - 1, iTotal + 2) && total === null; i++) total = parseMoney(t[i]);
+    }
+    let next = null;
+    if (iNext >= 0) for (let i = iNext + 1; i < Math.min(t.length, iNext + 4) && !next; i++) next = parseDateText(t[i]);
+    const payments = [], raw = [];
+    if (iPay >= 0) {
+      const seg = t.slice(iPay + 1).filter((_, k) => { const g = iPay + 1 + k; return g !== iNext && g !== iNext + 1; });   // 去掉「下次发放日期」和它后面的日期
+      raw.push(...seg.slice(0, 40));
+      const am = [], dt = [];
+      seg.slice(0, 80).forEach((s, i) => { const a = parseMoney(s); if (a !== null) am.push([i, a]); const d = parseDateText(s); if (d) dt.push([i, d]); });
+      for (const [i, a] of am) { let best = null; for (const [j, d] of dt) if (!best || Math.abs(j - i) < Math.abs(best[0] - i)) best = [j, d]; if (best) payments.push({ d: best[1], a }); }
+    }
+    const seen = new Set(), uniq = payments.filter((p) => { const k = p.d + "|" + p.a; if (seen.has(k)) return false; seen.add(k); return true; }).sort((a, b) => (a.d < b.d ? -1 : 1));
+    return { total, next, payments: uniq, raw };
+  }
+  // 本期发放周期:X 每两周结算一次,每个人的发放日不一样。周期不用猜:页面直接给了「下次发放日期」,往前推 14 天就是本期起点。
+  // 本期已累计的蓝 V 曝光 = 本期内每天的蓝 V 曝光之和(来自账号分析页)。折算美元:要有最近一次发放才行——用「那次发放金额 ÷ 那一期的蓝 V 曝光」当单价。
+  // 单价不是固定的(X 说不同订阅等级用户看到的价值不同),所以只是粗估。
+  function payoutSummary(rec, daily, now) {
+    const j = rec && rec.joined;
+    if (!j) return null;
+    const DAY = 864e5, PERIOD = 14, MIN = 30;
+    const nextMs = j.next ? Date.parse(j.next + "T00:00:00Z") : null;
+    const dd = (daily && daily.days) || {};
+    let daysLeft = null, dayIdx = null, overdue = false, sumV = 0, sumT = 0, known = 0, expected = 0;
+    if (nextMs) {
+      const start = nextMs - PERIOD * DAY, todayMs = new Date(dayKey(now) + "T00:00:00Z").getTime();
+      overdue = now >= nextMs;
+      daysLeft = Math.max(0, Math.ceil((nextMs - now) / DAY));
+      dayIdx = Math.min(PERIOD, Math.max(1, Math.floor((now - start) / DAY) + 1));
+      for (let ms = start; ms < Math.min(nextMs, todayMs); ms += DAY) { expected++; const d = dd[dayKey(ms)]; if (d) { sumV += d.v; sumT += d.t; known++; } }
+    }
+    const pays = (j.payments || []).slice().sort((a, b) => (a.d < b.d ? -1 : 1));
+    const last = pays[pays.length - 1];
+    let rate = null;
+    if (last && last.a > 0) {
+      const pe = Date.parse(last.d + "T00:00:00Z"), ps = pe - PERIOD * DAY;
+      let sv = 0, k = 0;
+      for (let ms = ps; ms < pe; ms += DAY) { const d = dd[dayKey(ms)]; if (d) { sv += d.v; k++; } }
+      if (k >= PERIOD * 0.8 && sv > 0) rate = last.a / sv;   // 那一期的每日曝光记得够全才折算
+    }
+    const est = rate !== null ? rate * sumV : null;
+    const projected = rate !== null && known > 0 ? rate * (sumV / known) * PERIOD : null;
+    return { total: j.total, next: j.next || "", daysLeft, dayIdx, period: PERIOD, overdue, sumV, sumT, known, expected, payments: pays.slice(-5).reverse(), rate, est, projected, min: MIN, below: projected !== null && projected < MIN, at: j.at || 0 };
+  }
+
   // 粉丝数历史的存储格式:每个账号一串「分钟(36进制):粉丝数(36进制)」用 ; 隔开。
   // 原来是 [[时间戳, 粉丝数], ...] 的嵌套数组:3000 个账号 × 24 个点 = 7 万多个小数组,Chrome 每次读写都要逐个转换,弹窗和页面都会被拖慢;
   // 换成每个账号一个字符串,转换量少两个数量级,体积也小一半。读的时候两种格式都认。
@@ -635,7 +721,7 @@
     return { score, hot: score >= 4, ageMin, perMin, why };
   }
 
-  const api = { radarOf, encHist, decHist, parseCount, rewardSummary, rewardDayFor, autoNeed, parseOverviewDaily, rewardDaily, followerEta, FOLLOW_LADDER, pickDomains, tweetDomains, parseCustomDomains, DOMAINS, FLOW_TIERS, flowOf, trendOf, fmtRate, DEFAULTS, mergeSettings, extract, tags, tier, fmt, fmtRatio, ratioOf, engagementOf, shouldDim, deltaFrom, qualityScore, fmtPace, usualViews, statusOf, parseFansLines, fansBandNames, fansSummary, FOLLOW_FILTERS, FOLLOW_SORTS, followsSummary, tweetsSummary };
+  const api = { parseDateText, parseJoinedPage, payoutSummary, radarOf, encHist, decHist, parseCount, rewardSummary, rewardDayFor, autoNeed, parseOverviewDaily, rewardDaily, followerEta, FOLLOW_LADDER, pickDomains, tweetDomains, parseCustomDomains, DOMAINS, FLOW_TIERS, flowOf, trendOf, fmtRate, DEFAULTS, mergeSettings, extract, tags, tier, fmt, fmtRatio, ratioOf, engagementOf, shouldDim, deltaFrom, qualityScore, fmtPace, usualViews, statusOf, parseFansLines, fansBandNames, fansSummary, FOLLOW_FILTERS, FOLLOW_SORTS, followsSummary, tweetsSummary };
   if (typeof module !== "undefined") module.exports = api;
   else root.FollowerLensParse = api;
 })(typeof window !== "undefined" ? window : globalThis);

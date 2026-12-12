@@ -37,6 +37,16 @@ with sync_playwright() as p:
     pop.reload(); pop.wait_for_timeout(800)
     txt=pop.evaluate("document.getElementById('insight').innerText.replace(/\\s+/g,' ')")
     check("弹窗:写「已达标,申请审核中」,按钮「查看 X 审核状态」",("申请审核中" in txt) and ("查看 X 审核状态" in txt),txt[:300])
+    # 4. 审核通过:奖励页变成「累计收益发放 / 付款 / 下次发放日期」。弹窗不能再写「申请审核中」
+    nxt=time.strftime("%b %d, %Y",time.gmtime(time.time()+6*86400))
+    page_body["b"]='<!doctype html><html><head><meta charset="utf-8"></head><body><div data-testid="primaryColumn"><p>原创内容奖励</p><p>收益每两周结算一次。最低发放金额为 $30。收益不累计至下期。</p><p>$0.00</p><p>累计收益发放</p><p>付款</p><p>下次发放日期</p><p>'+nxt+'</p></div></body></html>'
+    pg.reload(); pg.wait_for_timeout(4500)
+    rec=pop.evaluate("new Promise(r=>chrome.storage.local.get('fl_reward',o=>r(o.fl_reward)))")
+    j=rec.get("joined") or {}
+    check("审核通过:记下状态 joined、累计发放 $0、下次发放日期",rec.get("state")=="joined" and j.get("total")==0 and j.get("next")==time.strftime("%Y-%m-%d",time.gmtime(time.time()+6*86400)),rec)
+    pop.reload(); pop.wait_for_timeout(800)
+    txt=pop.evaluate("document.getElementById('insight').innerText.replace(/\\s+/g,' ')")
+    check("弹窗:写「原创内容奖励已启用」和下次发放日、还有 6 天;不再有「申请审核中」「去申请」",("原创内容奖励已启用" in txt) and ("还有 6 天" in txt) and ("申请审核中" not in txt) and ("去申请" not in txt),txt[:300])
     ctx.close()
 print("ALL PASS" if ok else "SOME FAIL")
 

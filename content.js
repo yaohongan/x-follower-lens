@@ -293,6 +293,9 @@
     // 所以不挑标签和字号:取说明之后第一个"整段就是一个数字"的叶子节点;数字要么带 K/M/万,要么 ≥1000;和目标(50 万)相同的跳过。
     const leaves = [...main.querySelectorAll("*")].filter((el) => !el.children.length);
     const ai = leaves.findIndex((el) => /90\s*天|90\s*days|已验证首页|home\s*timeline/i.test(el.textContent || ""));
+    // 已加入计划后,页面是「累计收益发放 / 付款 / 下次发放日期」,不再有累计曝光数
+    const joinedInfo = P.parseJoinedPage(leaves.map((el) => (el.textContent || "").trim()));
+    if (joinedInfo) { noteRewardJoined(joinedInfo); return; }
     let best = null;
     for (let i = Math.max(ai + 1, 0); i < leaves.length && !best; i++) {
       const tx = (leaves[i].textContent || "").trim();
@@ -322,6 +325,20 @@
       if (dk) rec.days[dk] = { v: best.v, at: now };
       const keys = Object.keys(rec.days).sort();
       while (keys.length > 120) delete rec.days[keys.shift()];
+      storage.set({ fl_reward: rec }, () => tellDone("reward"));
+    }).catch(() => {});
+  }
+  let joinedLast = 0;
+  function noteRewardJoined(info) {
+    const now = Date.now();
+    if (now - joinedLast < 10 * 60e3) { tellDone("reward"); return; }
+    joinedLast = now;
+    storage.get("fl_reward").then((o) => {
+      const rec = o.fl_reward || { days: {} };
+      const old = (rec.joined && rec.joined.payments) || [];
+      const seen = new Set(), pays = [...old, ...info.payments].filter((p) => { const k = p.d + "|" + p.a; if (seen.has(k)) return false; seen.add(k); return true; }).sort((a, b) => (a.d < b.d ? -1 : 1)).slice(-40);   // 付款记录只增不减
+      rec.state = "joined"; rec.stateAt = now;
+      rec.joined = { total: info.total, next: info.next, payments: pays, raw: info.raw && info.raw.length ? info.raw : undefined, at: now };
       storage.set({ fl_reward: rec }, () => tellDone("reward"));
     }).catch(() => {});
   }

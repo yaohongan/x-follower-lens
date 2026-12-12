@@ -5,7 +5,7 @@
   const DOM_KEY = "fl_dom";
   const DEFAULTS = {
     enabled: true, showRatio: false, tierColors: true, hoverCard: true,
-    trackHistory: true, dimLowQuality: true, flow: true, flowFx: true, replyMark: true, replyDim: false, fansBar: true, radar: true, radarMinFollowers: 5000, radarWindow: 60, radarDomains: "", rewardCard: true, rewardAuto: true, fansAuto: false, fansBtn: true, followsAuto: false, followsBar: true, reviewBtn: true, flowSize: "m", notifyMark: true, notifyLine: 10000, fansLines: "3000,10000,30000,50000,100000", cardBtn: true, avatarFx: true, avatarSpin: false, flowPos: "corner", hideForeign: true, layout: "below", maxTags: 3, debug: false,
+    trackHistory: true, dimLowQuality: true, flow: true, flowFx: true, replyMark: true, replyDim: false, fansBar: true, cardsHidden: "", radar: true, radarMinFollowers: 5000, radarWindow: 60, radarDomains: "", rewardCard: true, rewardAuto: true, fansAuto: false, fansBtn: true, followsAuto: false, followsBar: true, reviewBtn: true, flowSize: "m", notifyMark: true, notifyLine: 10000, fansLines: "3000,10000,30000,50000,100000", cardBtn: true, avatarFx: true, avatarSpin: false, flowPos: "corner", hideForeign: true, layout: "below", maxTags: 3, debug: false,
     customDomains: "",
     tags: { domain: true, relation: true, bigV: true, farm: true, newAcct: true, oldAcct: true, engaged: true, lowActive: true },
   };
@@ -82,26 +82,45 @@
     }).join("");
   }
 
-  function rewardCard(r, now) {
+  const cardHead = (title, sub, at, extra) => `<div class="card-h"><div><b>${title}</b><small>${sub}</small></div>
+<div class="card-act"><span class="muted">${when(at)}</span><button type="button" class="ic" data-act="refresh" title="现在去 X 读一次最新数据">${ICON.refresh}</button>${extra || `<a class="ic" href="${REWARD_URL}" target="_blank" rel="noreferrer" title="打开 X 的原创内容奖励页">${ICON.open}</a>`}</div></div>`;
+  const md = (s) => { const x = String(s || ""); return x ? `${Number(x.slice(5, 7))}/${Number(x.slice(8))}` : "—"; };
+  const money = (n) => "$" + Number(n).toFixed(2);
+
+  // ---- 卡片:原创内容奖励(随状态变:未达标=进度 / 可申请 / 审核中 / 已启用=发放周期)----
+  function rewardCard(c) {
+    const { r, now } = c;
     const rw = P.rewardSummary(r.fl_reward, now);
-    const rows = P.rewardDaily(r.fl_reward, r.fl_daily, now);
-    const hasDaily = rows.some((x) => x.total !== null || x.counted !== null);
-    const lastAt = Math.max(rw ? (rw.stateAt || 0) : 0, rw ? rw.at : 0, (r.fl_daily && r.fl_daily.at) || 0);
-    const head = `<div class="card-h"><div><b>原创内容奖励</b><small>曝光进度和每日变化</small></div>
-<div class="card-act"><span class="muted">${when(lastAt)}</span><button type="button" class="ic" data-act="refresh" title="现在去 X 读一次最新数据">${ICON.refresh}</button><a class="ic" href="${REWARD_URL}" target="_blank" rel="noreferrer" title="打开 X 的原创内容奖励页">${ICON.open}</a></div></div>`;
+    const head = cardHead("原创内容奖励", rw && rw.phase === "joined" ? "发放周期和付款记录" : "曝光进度", rw ? Math.max(rw.stateAt || 0, rw.at || 0) : 0);
     let body = "";
     if (!rw) {
-      body = `<div class="empty">还没有数据。点右上角的刷新,或打开一次 X 的「原创内容奖励」页,插件就会把累计曝光记下来。</div>`;
+      body = `<div class="empty">还没有数据。点右上角的刷新,或打开一次 X 的「原创内容奖励」页,插件就会把状态记下来。</div>`;
+    } else if (rw.phase === "joined") {
+      const ps = P.payoutSummary(r.fl_reward, r.fl_daily, now);
+      const prog = ps && ps.dayIdx ? ps.dayIdx / ps.period * 100 : 0;
+      const pays = ps && ps.payments.length
+        ? `<table class="dtab"><thead><tr><th>发放日期</th><th></th><th>金额</th></tr></thead><tbody>${ps.payments.map((p) => `<tr><td>${md(p.d)}</td><td></td><td>${money(p.a)}</td></tr>`).join("")}</tbody></table>`
+        : `<p class="fine">还没有发放记录。</p>`;
+      let est = "";
+      if (ps && ps.est !== null) est = `<p class="eta">按上次发放折算,本期目前约 <b>${money(ps.est)}</b>,照这个速度整期约 <b>${money(ps.projected)}</b>(粗估,X 说不同订阅等级的用户看到你的内容价值不同)。</p>`;
+      else est = `<p class="eta mute">第一次收到发放之后,会按那次的发放金额折算,估算本期大概能拿多少。现在只显示曝光,不乱估数字。</p>`;
+      const warn = ps && ps.below ? `<p class="eta warn">⚠ 照现在的速度,整期约 ${money(ps.projected)},低于 ${money(ps.min)} 的最低发放额。按 X 页面的说明,不足的这一期<b>不发放,也不累计到下期</b>。</p>` : "";
+      const over = ps && ps.overdue ? `<p class="eta mute">已经到了发放日,在等 X 更新下一期的日期。点右上角刷新看看。</p>` : "";
+      body = `<div class="status ok slim"><div class="status-h">${ICON.check}<b>原创内容奖励已启用</b></div></div>
+<div class="kpi"><div><small>累计发放</small><b>${ps && ps.total !== null ? money(ps.total) : "—"}</b></div><div><small>下次发放</small><b>${ps ? md(ps.next) : "—"}</b></div><div><small>还有</small><b>${ps && ps.daysLeft !== null ? ps.daysLeft + " 天" : "—"}</b></div></div>
+${ps && ps.dayIdx ? `<div class="prog sp"><span class="sub2">本期第 <b>${ps.dayIdx}</b> / ${ps.period} 天</span><span class="sub2">蓝 V 曝光 <b>${fmtK(ps.sumV)}</b>${ps.expected ? ` · 记了 ${ps.known}/${ps.expected} 天` : ""}</span></div><div class="pbar"><i style="width:${prog}%"></i></div>` : ""}
+${over}${warn}${est}${pays}
+<p class="fine">每两周结算一次,最低发放 ${ps ? money(ps.min) : "$30"},不足不发放且不累计(以 X 页面为准)。发放日每个人不一样,插件按页面上的「下次发放日期」算本期。</p>`;
     } else if (rw.phase === "pending") {
       body = `<div class="status ok"><div class="status-h">${ICON.check}<b>已达标,申请审核中</b></div>
 <p>恭喜通关!过去 90 天的已验证曝光达到了 50 万门槛,X 已收到你的申请,正在审核。审核结果以 X 页面为准。</p>
 <a class="btn" href="${REWARD_URL}" target="_blank" rel="noreferrer">查看 X 审核状态</a>
-<p class="fine">最后一次看到的累计是 ${fmtK(rw.v)}(${when(rw.at)})。达标后 X 不再显示这个数,所以这里不再更新;每日曝光照常更新。</p></div>`;
+<p class="fine">最后一次看到的累计是 ${fmtK(rw.v)}(${when(rw.at)})。达标后 X 不再显示这个数;审核通过后这里会自动变成发放周期。</p></div>`;
     } else if (rw.phase === "eligible") {
       body = `<div class="status ok"><div class="status-h">${ICON.check}<b>已达标,可以申请了</b></div>
 <p>过去 90 天的已验证曝光达到了 50 万门槛。去 X 的奖励页点「下一步」,申请加入原创内容奖励计划。</p>
 <a class="btn" href="${REWARD_URL}" target="_blank" rel="noreferrer">去申请加入</a>
-<p class="fine">最后一次看到的累计是 ${fmtK(rw.v)}(${when(rw.at)})。达标后 X 不再显示这个数;每日曝光照常更新。</p></div>`;
+<p class="fine">最后一次看到的累计是 ${fmtK(rw.v)}(${when(rw.at)})。达标后 X 不再显示这个数。</p></div>`;
     } else {
       let eta;
       if (rw.reached) eta = "累计已达到门槛。这个数是滚动 90 天的,以后可能掉回去,以 X 页面为准。";
@@ -110,22 +129,37 @@
       else eta = `再多记 ${Math.max(1, 3 - rw.n)} 天数据,就能估算几天达标。`;
       const max = Math.max(1, ...rw.bars.map((b) => Math.abs(b.diff || 0)));
       const bars = rw.bars.map((b) => `<div class="bar${b.diff === null ? " na" : b.diff < 0 ? " neg" : ""}" style="height:${b.diff === null ? 14 : Math.max(8, Math.round(Math.abs(b.diff) / max * 100))}%" title="${b.day}:${b.diff === null ? "没有记录" : (b.diff >= 0 ? "+" : "") + fmtK(b.diff)}"></div>`).join("");
-      const lbs = rw.bars.map((b) => `<span>${Number(b.day.slice(5, 7))}/${Number(b.day.slice(8))}</span>`).join("");
+      const lbs = rw.bars.map((b) => `<span>${md(b.day)}</span>`).join("");
       body = `<div class="prog"><div class="big">${fmtK(rw.v)}<small> / ${fmtK(rw.target)}</small></div><span class="pill">${rw.pct.toFixed(1)}%</span></div>
 <div class="pbar"><i style="width:${rw.pct}%"></i></div>
 <div class="sub"><span>每天北京时间 10:30 后更新</span><span>${rw.reached ? "已达标" : "还差 " + fmtK(rw.remain)}</span></div>
 <p class="eta">${eta}</p>
-<div class="bars">${bars}</div><div class="lbs">${lbs}</div>`;
+<div class="bars">${bars}</div><div class="lbs">${lbs}</div>
+<p class="fine">${rw.n ? "" : ""}柱子是相邻两天累计数的差(净变化,含到期移出),不是当天新增。</p>`;
     }
+    return `<div class="card">${head}${body}</div>`;
+  }
+
+  // ---- 卡片:每日曝光(整体 / 蓝 V,来自账号分析页)----
+  function dailyCard(c) {
+    const { r, now } = c;
+    const rw = P.rewardSummary(r.fl_reward, now), joined = !!(rw && rw.phase === "joined");
+    const rows = P.rewardDaily(r.fl_reward, r.fl_daily, now);
+    const has = rows.some((x) => x.total !== null);
+    const head = cardHead("每日曝光", "整体和蓝 V 曝光,来自账号分析页", (r.fl_daily && r.fl_daily.at) || 0, `<a class="ic" href="${ANALYTICS_URL}" target="_blank" rel="noreferrer" title="打开 X 的账号分析页">${ICON.open}</a>`);
+    if (!has) return `<div class="card">${head}<div class="empty">还没有数据。点右上角的刷新,或打开一次 X 的「账号分析」页,就会记下最近几十天。</div></div>`;
     const latest = rows.slice().reverse().find((x) => x.total !== null);
-    const kpi = latest ? `<div class="kpi"><div><small>${Number(latest.day.slice(5, 7))}/${Number(latest.day.slice(8))} 整体曝光</small><b>${fmtK(latest.total)}</b></div><div><small>蓝 V 曝光</small><b>${fmtK(latest.verified)}</b></div><div><small>计入奖励</small><b>${latest.counted === null ? "—" : (latest.counted >= 0 ? "+" : "") + fmtK(latest.counted)}</b></div></div>` : "";
+    const third = joined ? ["蓝 V 占比", latest.total ? Math.round(latest.verified / latest.total * 100) + "%" : "—"] : ["计入奖励", latest.counted === null ? "—" : (latest.counted >= 0 ? "+" : "") + fmtK(latest.counted)];
+    const kpi = `<div class="kpi"><div><small>${md(latest.day)} 整体曝光</small><b>${fmtK(latest.total)}</b></div><div><small>蓝 V 曝光</small><b>${fmtK(latest.verified)}</b></div><div><small>${third[0]}</small><b>${third[1]}</b></div></div>`;
     const open = lsGet("fl_daily_open") === "1";
-    const detail = hasDaily
-      ? `${kpi}<button type="button" class="more${open ? " open" : ""}" data-act="daily">近 7 天每日明细 ${ICON.chev}</button>
-<div class="detail${open ? " on" : ""}"><table class="dtab"><thead><tr><th>日期</th><th>整体曝光</th><th>蓝 V 曝光</th><th>计入奖励</th></tr></thead><tbody>${dailyRows(rows)}</tbody></table>
-<p class="fine">「计入奖励」是相邻两天累计数的差(净变化,含到期移出),不是当天新增。达标后 X 不再给累计数,这一列不再有新数字。</p></div>`
-      : `<p class="fine">每日整体曝光和蓝 V 曝光:点刷新,或打开一次 <a href="${ANALYTICS_URL}" target="_blank" rel="noreferrer">账号分析</a> 页就会记下最近几十天。</p>`;
-    return `<div class="card">${head}${body}${detail}</div>`;
+    const f = (n) => n === null ? "—" : fmtK(n);
+    const body = rows.slice().reverse().map((x) => {
+      const pct = x.total ? Math.round(x.verified / x.total * 100) + "%" : "";
+      return `<tr><td>${md(x.day)}</td><td>${f(x.total)}</td><td>${f(x.verified)}<em>${pct}</em></td>${joined ? "" : `<td>${x.counted === null ? "—" : (x.counted >= 0 ? "+" : "") + fmtK(x.counted)}</td>`}</tr>`;
+    }).join("");
+    return `<div class="card">${head}${kpi}<button type="button" class="more${open ? " open" : ""}" data-act="daily">近 7 天每日明细 ${ICON.chev}</button>
+<div class="detail${open ? " on" : ""}"><table class="dtab"><thead><tr><th>日期</th><th>整体曝光</th><th>蓝 V 曝光</th>${joined ? "" : "<th>计入奖励</th>"}</tr></thead><tbody>${body}</tbody></table>
+${joined ? "" : `<p class="fine">「计入奖励」是相邻两天累计数的差(净变化,含到期移出),不是当天新增。</p>`}</div></div>`;
   }
 
   function followerCard(meta, now) {
@@ -158,6 +192,18 @@ ${fe.next ? `<p class="eta">${fe.etaDays !== null ? `按这个速度,${fmtDays(f
 ${top.length ? `<table class="dtab"><thead><tr><th>回复了谁</th><th></th><th>被看</th></tr></thead><tbody>${top.map((x) => `<tr><td>@${x.parentAuthor || "?"}</td><td>${x.radar ? "🎯" : ""}</td><td>${fmtK(x.views)}</td></tr>`).join("")}</tbody></table>` : ""}</div>`;
   }
 
+  // 数据页的卡片注册表:每张卡自带名字和画法,按这个顺序排。以后加新内容(比如本期收益)就是往这里加一项
+  const CARDS = [
+    { id: "reward", name: "原创内容奖励", render: rewardCard },
+    { id: "daily", name: "每日曝光", render: dailyCard },
+    { id: "replies", name: "回复复盘", render: (c) => replyCard(c.sum.replies || [], c.now) },
+    { id: "followers", name: "粉丝增长", render: (c) => followerCard({ me: c.r.fl_me, meHist: c.sum.meHist }, c.now) },
+  ];
+  function buildCardToggles() {
+    const hidden = String((settings && settings.cardsHidden) || "").split(",");
+    $("cardToggles").innerHTML = CARDS.map((k) => `<label class="chip"><input type="checkbox" data-card="${k.id}"${hidden.includes(k.id) ? "" : " checked"}><span>${k.name}</span></label>`).join("");
+  }
+
   let refreshing = 0;
   function renderInsight() {
     // 只读几个很小的键。整份粉丝数历史(约 2MB)弹窗不碰:「记了多少个账号」和你自己那一条由内容脚本另存在 fl_meta 里
@@ -167,7 +213,9 @@ ${top.length ? `<table class="dtab"><thead><tr><th>回复了谁</th><th></th><th
       void chrome.runtime.lastError;
       sum = sum || { n: 0, meHist: [], replies: [] };
       const now = Date.now();
-      let html = rewardCard(r, now) + replyCard(sum.replies || [], now) + followerCard({ me: r.fl_me, meHist: sum.meHist }, now);
+      const c = { r, sum, now };
+      const hidden = String((settings && settings.cardsHidden) || "").split(",");
+      let html = CARDS.filter((k) => !hidden.includes(k.id)).map((k) => k.render(c)).join("");
       if (refreshing && now - refreshing < 45000) html = `<div class="toast">正在后台打开 X 的奖励页和账号分析页读取,几秒后自动更新…</div>` + html;
       $("insight").innerHTML = html;
       $("histCount").textContent = sum.n || 0;
@@ -198,6 +246,7 @@ ${top.length ? `<table class="dtab"><thead><tr><th>回复了谁</th><th></th><th
   chrome.storage.local.get(KEY, (r) => {
     settings = merge(r[KEY]);
     buildRadarChips();
+    buildCardToggles();
     paint();
     perf.settings = Math.round(performance.now() - T0);
     renderInsight();
@@ -206,6 +255,7 @@ ${top.length ? `<table class="dtab"><thead><tr><th>回复了谁</th><th></th><th
   document.addEventListener("change", (e) => {
     const el = e.target;
     if (!settings) return;
+    if (el.dataset.card) { const h = new Set(String(settings.cardsHidden || "").split(",").filter(Boolean)); el.checked ? h.delete(el.dataset.card) : h.add(el.dataset.card); settings.cardsHidden = [...h].join(","); save(); renderInsight(); return; }
     if (el.dataset.radarDomain) { const set = new Set(String(settings.radarDomains || "").split(",").filter(Boolean)); el.checked ? set.add(el.dataset.radarDomain) : set.delete(el.dataset.radarDomain); settings.radarDomains = [...set].join(","); save(); return; }
     if (el.type === "radio" && el.dataset.key) settings[el.dataset.key] = (el.dataset.key === "maxTags" || el.dataset.key === "radarWindow") ? Number(el.value) : el.value;
     else if (el.type !== "checkbox") return;

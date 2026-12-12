@@ -6,7 +6,7 @@
 import os, sys, glob, time, subprocess
 from concurrent.futures import ThreadPoolExecutor
 HERE = os.path.dirname(os.path.abspath(__file__))
-os.environ.setdefault("CHROMIUM", "/Users/yaohongan/Library/Caches/ms-playwright/chromium-1124/chrome-mac/Chromium.app/Contents/MacOS/Chromium")
+os.environ.setdefault("CHROMIUM", "/Users/yaohongan/Library/Caches/ms-playwright/chromium-1248/chrome-mac-arm64/Google Chrome for Testing.app/Contents/MacOS/Google Chrome for Testing")
 SERIAL = {"e2e_rewardauto"}   # 用固定端口 8443 起假服务器,不能和自己并行(和别的测试可以)
 files = sorted(glob.glob(os.path.join(HERE, "e2e_*.py")))
 if sys.argv[1:]: files = [f for f in files if any(k in os.path.basename(f) for k in sys.argv[1:])]
@@ -20,6 +20,12 @@ def run(f):
     r = (os.path.basename(f)[:-3], ok, round(time.time() - t0), fails)
     print(("  ✓ " if ok else "  ✗ ") + f"{r[0]} ({r[2]}s)", flush=True)   # 跑完一套就打印,能看到进度
     return r
+# 先跑纯函数单元测试(node,几毫秒)
+for u in sorted(glob.glob(os.path.join(HERE, "unit_*.js"))):
+    if sys.argv[1:] and not any(k in os.path.basename(u) for k in sys.argv[1:]): continue
+    r = subprocess.run(["node", u], capture_output=True, text=True)
+    print(("  ✓ " if r.returncode == 0 else "  ✗ ") + os.path.basename(u)[:-3] + " (单元测试)", flush=True)
+    if r.returncode != 0: print("\n".join(l for l in r.stdout.splitlines() if l.startswith("FAIL")))
 T0 = time.time()
 with ThreadPoolExecutor(max_workers=int(os.environ.get("JOBS", "6"))) as ex:
     res = list(ex.map(run, files))

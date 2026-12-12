@@ -89,5 +89,14 @@ with sync_playwright() as p:
     sw.evaluate("new Promise(r=>migrate28(r))")
     s2=pop.evaluate("new Promise(r=>chrome.storage.local.get('fl_settings',o=>r(o.fl_settings.rewardAuto)))")
     check("升级迁移:旧的「关」改成开;之后用户自己关掉,不再改回",s1 is True and s2 is False,(s1,s2))
+    # 6. 已启用奖励计划:后台定时检查不再去开奖励页;账号分析页 3 天内读过也不开
+    pop.evaluate("new Promise(r=>chrome.storage.local.get('fl_settings',o=>chrome.storage.local.set({fl_settings:Object.assign({},o.fl_settings,{rewardAuto:true})},r)))")   # 上一步把开关关掉了,这里重新打开
+    nowms=int(time.time()*1000); nxt=time.strftime("%Y-%m-%d",time.gmtime(time.time()+6*86400))
+    pop.evaluate("(a)=>new Promise(r=>chrome.storage.local.set(a,r))",{"fl_reward":{"state":"joined","stateAt":nowms-3600000,"at":0,"days":{},"joined":{"total":0,"next":nxt,"payments":[],"at":nowms-3600000}},"fl_daily":{"at":nowms-3600000,"days":{}},"fl_auto":{"day":"x","tries":0,"last":0}})
+    before=dict(hits); sw.evaluate("checkDue()"); pop.wait_for_timeout(7000)
+    check("已启用:定时检查不再去开奖励页和账号分析页(没有任何新请求)",(hits["reward"],hits["daily"])==(before["reward"],before["daily"]),(before,hits))
+    pop.evaluate("(a)=>new Promise(r=>chrome.storage.local.set(a,r))",{"fl_daily":{"at":nowms-4*86400000,"days":{}}})
+    before=dict(hits); sw.evaluate("checkDue()"); pop.wait_for_timeout(9000)
+    check("已启用:账号分析页超过 3 天没读,只去读它(奖励页仍然不开)",hits["daily"]==before["daily"]+1 and hits["reward"]==before["reward"],(before,hits))
     ctx.close()
 print("ALL PASS" if ok else "SOME FAIL")
