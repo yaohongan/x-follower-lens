@@ -2,6 +2,7 @@
   const P = window.FollowerLensParse;
   // 节奏系数:只有自动化测试的假页面会在 <html> 上打 data-fl-test-fast 标记,把自动加载、定时保存的等待缩到十分之一;真实的 X 页面没有这个标记
   const PACE = () => (document.documentElement.hasAttribute("data-fl-test-fast") ? 0.1 : 1);
+  const PACE_LOAD = () => (document.documentElement.hasAttribute("data-fl-test-fast") ? 0.35 : 1);   // 自动加载的节奏(比定时保存略慢,让测试里「加载中」的遮罩来得及出现)
   const SETTINGS_KEY = "fl_settings";
   const HIST_KEY = "fl_hist";
   const DOM_KEY = "fl_dom";
@@ -50,7 +51,7 @@
     // 会白白占主线程几百毫秒(量过:大库比空库首个徽标晚 ~280ms),而绝大多数页面根本用不到。
     // 所以:粉丝/关注库只在粉丝/关注页(或第一次需要时)才读;历史等页面空闲时再读。
     // v0.30 起:粉丝/关注库和粉丝数历史放在扩展自己的 IndexedDB(后台脚本管),按需按条读写,不再整份进出 chrome.storage
-    if (onListPath()) ensureLists();
+    if (onListPath()) ensureLists(fansOwner() || followsOwner());
     storage.get([SETTINGS_KEY, DOM_KEY], (res) => {
       settings = P.mergeSettings(res && res[SETTINGS_KEY]);
       const saved = (res && res[DOM_KEY]) || {};
@@ -86,19 +87,21 @@
   const dbCall = (m) => new Promise((res) => { try { chrome.runtime.sendMessage(m, (r) => { void chrome.runtime.lastError; res(r); }); } catch (_) { res(null); } });
 
   // ---- 粉丝/关注库:按需读 ----
-  let listsLoaded = false, listsP = null;
+  // 库里每个账号一条:这个页面只需要「正在看的这个账号」那一条。以前一次把最近 3 个账号的整份库都取回来(最多 3 万行),
+  // 而且 X 返回的用户数据要等它取完才处理,所以刚打开浏览器后第一次点开关注列表,徽标要晚出来一百多毫秒。
+  // 现在:只取当前账号那一条;徽标只需要 X 返回的用户数据,不等库,统计等库读到再合并(见 handleMessageInner)。
+  const listsFor = new Set(), listsP = new Map();
   const onListPath = () => /\/(?:followers|verified_followers|following|followers_you_follow)\/?$/i.test(location.pathname);
   function buildLists(res) {
     const sf = (res && res.fans) || {};
     for (const o in sf) if (!fans.has(o)) fans.set(o, { ts: sf[o].ts || 0, full: !!sf[o].full, vfull: !!sf[o].vfull, rows: new Map(Object.entries(sf[o].rows || {})) });
     const sg = (res && res.follows) || {};
     for (const o in sg) if (!follows.has(o)) follows.set(o, { ts: sg[o].ts || 0, rows: new Map(Object.entries(sg[o].rows || {})) });
-    listsLoaded = true;
   }
-  function ensureLists() {
-    if (listsLoaded) return Promise.resolve();
-    if (!listsP) listsP = dbCall({ type: "db-lists" }).then((res) => { buildLists(res); scheduleRender(); }).catch(() => { listsLoaded = true; });
-    return listsP;
+  function ensureLists(owner) {
+    if (!owner || listsFor.has(owner)) return Promise.resolve();
+    if (!listsP.has(owner)) listsP.set(owner, dbCall({ type: "db-lists", owner }).then((res) => { buildLists(res); listsFor.add(owner); scheduleRender(); }).catch(() => { listsFor.add(owner); }));
+    return listsP.get(owner);
   }
   // ---- 回复机会雷达 + 回复复盘 ----
   const radarHits = new Map();     // 推文 id -> { score, at }:标过 🎯 的帖子(你回复时用来判断「是不是按雷达回的」)
@@ -196,15 +199,15 @@
       for (const [h, v] of rows) obj[h] = [v.ts, v.s];
       out[DOM_KEY] = obj;
     }
-    if (fansDirty && listsLoaded) {
+    if (fansDirty) {
       fansDirty = false;
       for (const [o, v] of [...fans.entries()].sort((a, b) => b[1].ts - a[1].ts).slice(0, FANS_MAX_OWNERS))
-        dbCall({ type: "db-list-put", store: "fans", owner: o, value: { ts: v.ts, full: v.full ? 1 : 0, vfull: v.vfull ? 1 : 0, rows: Object.fromEntries(v.rows) } });
+        if (listsFor.has(o)) dbCall({ type: "db-list-put", store: "fans", owner: o, value: { ts: v.ts, full: v.full ? 1 : 0, vfull: v.vfull ? 1 : 0, rows: Object.fromEntries(v.rows) } });
     }
-    if (followsDirty && listsLoaded) {
+    if (followsDirty) {
       followsDirty = false;
       for (const [o, v] of [...follows.entries()].sort((a, b) => b[1].ts - a[1].ts).slice(0, FOLLOWS_MAX_OWNERS))
-        dbCall({ type: "db-list-put", store: "follows", owner: o, value: { ts: v.ts, rows: Object.fromEntries(v.rows) } });
+        if (listsFor.has(o)) dbCall({ type: "db-list-put", store: "follows", owner: o, value: { ts: v.ts, rows: Object.fromEntries(v.rows) } });
     }
     // 每个键单独存:chrome.storage 有总量上限(约 10MB),一个键存不进去不能连累其它键(比如历史记录)
     if (storage) for (const k of Object.keys(out)) { try { storage.set({ [k]: out[k] }, () => void chrome.runtime.lastError); } catch (_) {} }
@@ -236,7 +239,6 @@
   function enqueue(body, op) {
     // 总开关关着:数据包直接丢掉,不解析、不记录历史、不排队。这样关掉总开关就能干净地对比"有没有这个插件"
     if (!settings.enabled) return;
-    if (!listsLoaded && (op === "Followers" || op === "BlueVerifiedFollowers" || op === "Following")) { ensureLists().then(() => enqueue(body, op)); return; }
     queue.push({ body, op });
     if (!draining) { draining = true; setTimeout(drain, 0); }
   }
@@ -384,9 +386,11 @@
     const { users: us, tweets } = P.extract(json);
     const now = Date.now();
     if (op === "CreateTweet") noteMyTweet(json);
-    if (op && /^(BlueVerified)?Followers$/.test(op)) captureFans(us, now, op);
-    else if (op === "Following") captureFollows(us, now);
-    else if (op === "NotificationsTimeline") captureNotifs(json);
+    const isFans = !!(op && /^(BlueVerified)?Followers$/.test(op));
+    if (isFans || op === "Following") {
+      const o = isFans ? fansOwner() : followsOwner(), run = () => (isFans ? captureFans(us, now, op) : captureFollows(us, now));
+      if (!o || listsFor.has(o)) run(); else ensureLists(o).then(run);   // 统计要等库读到再合并;徽标只需要这批用户数据,不等库,下面马上处理
+    } else if (op === "NotificationsTimeline") captureNotifs(json);
     for (const u of us) {
       users.set(u.handle, u);
       recordHistory(u, now);
@@ -1148,9 +1152,9 @@
         const c0 = pkt.count, r0 = rlCount;
         // 直接滚到页面最底(在真实页面上量过:对最后一个 UserCell 做 scrollIntoView 没用,X 的列表是虚拟化的,滚到底才会触发下一页)
         window.scrollTo(0, document.documentElement.scrollHeight);
-        await sleep((1200 + Math.random() * 800) * PACE());
+        await sleep((450 + Math.random() * 350) * PACE_LOAD());   // 每步只等 0.45~0.8 秒:X 的限流是按请求数算的(每 15 分钟 50 次),不是按快慢;以前固定等 1.2~2 秒,等于把加载拖慢了一倍多
         let waited = 0;
-        while (pkt.count === c0 && rlCount === r0 && waited < 6000 * PACE() && !auto.stop && ownerOf() === owner) { await sleep(300 * PACE()); waited += 300 * PACE(); }
+        while (pkt.count === c0 && rlCount === r0 && waited < 6000 * PACE_LOAD() && !auto.stop && ownerOf() === owner) { await sleep(100 * PACE_LOAD()); waited += 100 * PACE_LOAD(); }
         updateOverlay(size(), total(), kind, rate[opName] && rate[opName].remaining, rate[opName] && rate[opName].limit);
         scheduleRender();
         if (pkt.count === c0) {
@@ -1214,7 +1218,7 @@
     const owner = settings.fansBar && settings.enabled ? fansOwner() : null;
     const tabs = owner && document.querySelector('[data-testid="primaryColumn"] [role="tablist"]');
     if (!tabs) { if (old) old.remove(); return; }
-    if (!listsLoaded) { ensureLists(); return; }
+    if (!listsFor.has(owner)) { ensureLists(owner); return; }
     const rec = fans.get(owner), vpage = onVerifiedPage();
     let n = rec ? rec.rows.size : 0;
     if (vpage && rec) { n = 0; for (const v of rec.rows.values()) if (v[4]) n++; }
@@ -1324,7 +1328,7 @@
     const owner = settings.followsBar && settings.enabled ? followsOwner() : null;
     const tabs = owner && document.querySelector('[data-testid="primaryColumn"] [role="tablist"]');
     if (!tabs) { if (old) old.remove(); return; }
-    if (!listsLoaded) { ensureLists(); return; }
+    if (!listsFor.has(owner)) { ensureLists(owner); return; }
     const rec = follows.get(owner), n = rec ? rec.rows.size : 0, u = users.get(owner), total = u ? u.following : 0;
     const st = autoStatus("follows", owner, n, total);
     const text = st && auto.running ? st : (n ? `📋 已统计 ${n.toLocaleString()}${total ? ` / ${total.toLocaleString()}` : ""} 位关注的人` : "📋 往下滚动关注列表,边看边统计") + (st ? " · " + st : "");

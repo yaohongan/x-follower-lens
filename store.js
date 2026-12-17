@@ -5,7 +5,7 @@
 (function (root) {
   const DB_NAME = "follower-lens", DB_VER = 1;
   const HIST_MIN_GAP = 6 * 3600e3, HIST_MAX_POINTS = 24, HIST_MAX_USERS = 3000;
-  const LIST_MAX_OWNERS = 3, REPLY_KEEP_MS = 60 * 86400e3;
+  const LIST_MAX_OWNERS = 8, REPLY_KEEP_MS = 60 * 86400e3;
   const P = root.FollowerLensParse;
   let dbP = null;
 
@@ -85,10 +85,11 @@
   async function histCount() { const d = await db(); return req(d.transaction("hist").objectStore("hist").count()); }
 
   // ---- 粉丝/关注库:每个账号一条 ----
-  async function listsGet() {
+  async function listsGet(owner) {           // 给了 owner 就只取这一个账号那一条(页面只需要这一条);不给就全取
     const d = await db(), out = { fans: {}, follows: {} };
     for (const store of ["fans", "follows"]) {
       const s = d.transaction(store).objectStore(store);
+      if (owner) { const v = await req(s.get(owner)); if (v) out[store][owner] = v; continue; }
       const [keys, vals] = await Promise.all([req(s.getAllKeys()), req(s.getAll())]);
       keys.forEach((k, i) => { out[store][k] = vals[i]; });
     }
@@ -142,7 +143,7 @@
   async function handle(m) {
     await migrate();
     switch (m.type) {
-      case "db-lists": return listsGet();
+      case "db-lists": return listsGet(m.owner);
       case "db-list-put": await listPut(m.store, m.owner, m.value); return true;
       case "db-list-del": await listDel(m.store, m.owner); return true;
       case "db-hist-append": if (Array.isArray(m.points) && m.points.length) await histAppend(m.points); return true;
