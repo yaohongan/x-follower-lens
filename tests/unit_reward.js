@@ -18,10 +18,16 @@ const joined = (over) => Object.assign({ state: "joined", stateAt: now - 3600e3,
 const fresh = { at: now - 3600e3, days: {} };
 check("已启用、发放日没到:奖励页和账号分析页都不用去开", P.autoNeed(joined(), fresh, now).length === 0, P.autoNeed(joined(), fresh, now));
 check("已启用:账号分析页超过 3 天没读,才去读(其它不读)", JSON.stringify(P.autoNeed(joined(), { at: now - 4 * D, days: {} }, now)) === '["daily"]');
-const after = Date.parse("2026-12-18T09:00:00Z");
-check("发放日过了、上次读是发放日之前:去读一次奖励页", P.autoNeed(joined({ stateAt: Date.parse("2026-12-12T00:00:00Z") }), { at: after - 3600e3, days: {} }, after).includes("reward"));
-check("发放日过了、已经读过一次但 X 还没改日期:一天内不再读", !P.autoNeed(joined({ stateAt: after - 3600e3 }), { at: after - 3600e3, days: {} }, after).includes("reward"));
-check("同样的情况,过了一天再试一次", P.autoNeed(joined({ stateAt: after - 3600e3 }), { at: after, days: {} }, after + 25 * 3600e3).includes("reward"));
+// 页面写 12/18 是美国日期,实际发放在当天 UTC 16:00(北京时间 12/19 零点)
+const hh = (h) => Date.parse("2026-12-18T00:00:00Z") + h * 3600e3;
+const dl0 = (at) => ({ at, days: {} });
+check("发放时刻前很久(12/18 08:00Z):不去读(以前就是在这时候读早了)", !P.autoNeed(joined({ stateAt: hh(2) }), dl0(hh(7)), hh(8)).includes("reward"));
+check("发放时刻前 1 小时起(15:00Z)开始盯:上次读是几小时前 → 去读", P.autoNeed(joined({ stateAt: hh(8) }), dl0(hh(14)), hh(15)).includes("reward"));
+check("盯着的时候每 2 小时读一次:1 小时前刚读过 → 不读", !P.autoNeed(joined({ stateAt: hh(16) }), dl0(hh(16)), hh(17)).includes("reward"));
+check("盯着的时候:3 小时前读的(还没发)→ 再读", P.autoNeed(joined({ stateAt: hh(16) }), dl0(hh(18)), hh(19)).includes("reward"));
+check("发放后页面的「下次发放日期」已经改成 1/1:不再读奖励页", !P.autoNeed(joined({ stateAt: hh(20), joined: { total: 376.41, next: "2027-01-01", payments: [{ d: "2026-12-18", a: 376.41 }], at: hh(20) } }), dl0(hh(20)), hh(30)).includes("reward"));
+check("超过 2 天页面还没变:退回一天读一次", P.autoNeed(joined({ stateAt: hh(16) }), dl0(hh(60)), hh(16 + 55)).includes("reward") && !P.autoNeed(joined({ stateAt: hh(16 + 55) }), dl0(hh(60)), hh(16 + 60)).includes("reward"));
+check("盯着发放的窗口:发放前 1 小时到发放后 48 小时 autoUrgent 为真,之前和之后为假", P.autoUrgent(joined(), hh(15.5)) && P.autoUrgent(joined(), hh(60)) && !P.autoUrgent(joined(), hh(10)) && !P.autoUrgent(joined(), hh(16 + 49)));
 check("还没达标的账号:照旧每天读(前一天的累计没记就读)", P.autoNeed({ v: 1, at: now, days: {} }, { at: now, days: {} }, now).includes("reward"));
 // ---- 发放周期 ----
 const daily = {}; for (let k = 1; k <= 40; k++) daily[new Date(now - k * D).toISOString().slice(0, 10)] = { t: 4000, v: 2000 };
@@ -48,10 +54,11 @@ check("合格比例:数据不够(少于 4 天)就按 70% 假设并标明没测�
 const mk = (payments, extraDaily) => ({ rec: { state: "joined", stateAt: now, at: 0, days: preDays, joined: { total: 0, next: "2026-12-18", payments: payments || [], at: now } }, daily: { at: now, days: Object.assign({}, preDaily, extraDaily || {}) } });
 const m0 = mk([]);
 const f0 = P.incomeForecast(m0.rec, m0.daily, now);
-check("第一笔发放前:模式 prior,把握「低」,单价按社区 0.55/0.79/1.27 每千次 × 合格比例", f0.mode === "prior" && f0.confidence === "低" && Math.abs(f0.per.mid - 0.79 / 1000 * 0.75) < 1e-12 && Math.abs(f0.per.low - 0.55 / 1000 * 0.75) < 1e-12, f0);
+check("第一笔发放前:模式 prior,把握「低」,单价按默认区间 PRIOR_PER_K(每千次合格曝光)× 合格比例", f0.mode === "prior" && f0.confidence === "低" && Math.abs(f0.per.mid - P.PRIOR_PER_K.mid / 1000 * 0.75) < 1e-12 && Math.abs(f0.per.low - P.PRIOR_PER_K.low / 1000 * 0.75) < 1e-12 && Math.abs(f0.per.high - P.PRIOR_PER_K.high / 1000 * 0.75) < 1e-12, f0);
+check("默认区间包含作者第一笔的实测(每千次合格曝光约 $2.8),且中位在社区值和实测之间", P.PRIOR_PER_K.high >= 2.8 && P.PRIOR_PER_K.mid > 0.79 && P.PRIOR_PER_K.mid < 2.8, P.PRIOR_PER_K);
 check("整期蓝 V 曝光预计 = 日均 10000 × 14 = 140000;区间 low < mid < high", Math.abs(f0.vFull - 140000) < 1e-6 && f0.full.low < f0.full.mid && f0.full.mid < f0.full.high, f0.full);
-check("中位金额 = 140000 × 0.79/1000 × 0.75 ≈ $82.95", Math.abs(f0.full.mid - 140000 * 0.79 / 1000 * 0.75) < 1e-6, f0.full);
-check("门槛反推:按中位单价,整期需要 30 ÷ (0.79/1000 × 0.75) ≈ 50633 蓝 V 曝光;预计是它的 2.8 倍 → 大概率过线", Math.abs(f0.needV - 30 / (0.79 / 1000 * 0.75)) < 1e-6 && f0.coverage > 2.5 && f0.verdict === "likely", f0);
+check("中位金额 = 140000 × 中位单价/1000 × 0.75", Math.abs(f0.full.mid - 140000 * P.PRIOR_PER_K.mid / 1000 * 0.75) < 1e-6, f0.full);
+check("门槛反推:按中位单价,整期需要 30 ÷ (中位单价/1000 × 0.75) 蓝 V 曝光;预计远超它 → 大概率过线", Math.abs(f0.needV - 30 / (P.PRIOR_PER_K.mid / 1000 * 0.75)) < 1e-6 && f0.coverage > 2.5 && f0.verdict === "likely", f0);
 const lowDaily = {}; for (let k = 1; k <= 9; k++) lowDaily[dk(now - k * D)] = { t: 800, v: 300 };
 const m1 = mk([], lowDaily), f1 = P.incomeForecast(m1.rec, m1.daily, now);
 check("曝光很低:整期最高也不到 $30 → 「大概率不够」", f1.verdict === "unlikely" && f1.full.high < 30, f1.full);
@@ -67,6 +74,21 @@ const snap = P.snapshotForecast(m0.rec, m0.daily, {}, now);
 check("快照:按发放日存一份预估(区间 + 模式 + 第几天)", snap && snap["2026-12-18"] && snap["2026-12-18"].mode === "prior" && snap["2026-12-18"].dayIdx === 9, snap);
 check("快照:数据没变就不重复写", P.snapshotForecast(m0.rec, m0.daily, snap, now) === null);
 const rv = P.forecastReview([{ d: "2026-12-18", a: 70 }], snap);
-check("发放后对比:估 $83、实际 $70 → 偏差 -16%、在区间内", rv.length === 1 && rv[0].inRange && Math.abs(rv[0].err - (70 - snap["2026-12-18"].mid) / snap["2026-12-18"].mid) < 1e-9, rv);
+check("发放后对比:实际 $70 与当时快照的中位估算比,算出偏差、在不在区间内", rv.length === 1 && rv[0].inRange && Math.abs(rv[0].err - (70 - snap["2026-12-18"].mid) / snap["2026-12-18"].mid) < 1e-9, rv);
 check("发放日期差 2 天以内算同一期;没有对应快照就不对比", P.forecastReview([{ d: "2026-12-20", a: 70 }], snap).length === 1 && P.forecastReview([{ d: "2027-03-01", a: 70 }], snap).length === 0);
+// ---- 你的真实页面(12/19 的网页版):「累计收益发放」前一个是金额,付款标题后面依次是 下次发放日期 / 日期 / 金额 / 日期,再后面是右侧栏 ----
+const realWeb = ["原创内容奖励", "收益发放如何运作", "$376.41", "累计收益发放", "付款", "下次发放日期", "Jan 1, 2027", "$376.41", "Dec 18, 2026", "推荐关注", "-", "某某", "@someone", "关注", "$99.00", "Jan 3, 2027"];
+const rw2 = P.parseJoinedPage(realWeb);
+check("你的真实网页(发放后):累计 $376.41、下次发放 2027-01-01、付款记录 12/18 的 $376.41,不把右侧栏的东西当付款", rw2 && rw2.total === 376.41 && rw2.next === "2027-01-01" && rw2.payments.length === 1 && rw2.payments[0].d === "2026-12-18" && rw2.payments[0].a === 376.41, rw2);
+// ---- 用你的真实数据回算:12/4~12/17 蓝 V 曝光约 17.8 万,发放 $376.41 → 每千次蓝 V 曝光约 $2.1;只缺两天曝光也要能校准 ----
+const realDaily = {}; const vs = { "12-06": 26491, "12-07": 15616, "12-08": 11945, "12-09": 8231, "12-10": 17866, "12-11": 6861, "12-12": 12686, "12-13": 8270, "12-14": 13506, "12-15": 12943, "12-16": 5686, "12-17": 8119 };
+for (const k in vs) realDaily["2026-" + k] = { t: vs[k] * 2.5, v: vs[k] };   // 12/4、12/5 两天没有数据
+for (let d = 18; d <= 23; d++) realDaily["2026-12-" + d] = { t: 25000, v: 10000 };   // 新一期(12/18 起)已记的 6 天
+const nowR = Date.parse("2026-12-24T01:00:00Z");
+const recR = { state: "joined", stateAt: nowR, at: 0, days: {}, joined: { total: 376.41, next: "2027-01-01", payments: [{ d: "2026-12-18", a: 376.41 }], at: nowR } };
+const fR = P.incomeForecast(recR, { at: nowR, days: Object.assign({}, realDaily) }, nowR);
+const perK = P.payRate({ d: "2026-12-18", a: 376.41 }, realDaily) * 1000;
+check("真实回算:缺 12/4、12/5 两天,按已有 12 天的日均补齐,每千次蓝 V 曝光约 $2.1~$2.6", perK > 2.0 && perK < 2.7, perK);
+check("真实数据下:改用自己的单价(calibrated、把握「中」),区间 ±50%,中位就是 12 天日均折成 14 天的单价", fR.mode === "calibrated" && fR.confidence === "中" && Math.abs(fR.per.mid * 1000 - perK) < 1e-9, fR);
+check("只记了不到 7 天的那一期:不折算,退回默认区间", (() => { const f = P.incomeForecast(recR, { at: nowR, days: { "2026-12-10": { t: 1, v: 1000 } } }, nowR); return f.mode !== "calibrated"; })());
 console.log(ok ? "ALL PASS" : "SOME FAIL"); process.exit(ok ? 0 : 1);

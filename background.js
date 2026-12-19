@@ -61,11 +61,13 @@ chrome.runtime.onMessage.addListener((m, sender, sendResponse) => {
 });
 
 function tryAuto(need) {
-  chrome.storage.local.get(["fl_auto", "fl_settings"], (o) => {
+  chrome.storage.local.get(["fl_auto", "fl_settings", "fl_reward"], (o) => {
+    const urgent = P.autoUrgent(o.fl_reward, Date.now());
     const s = P.mergeSettings(o.fl_settings);
     if (s.rewardAuto !== true || s.rewardCard === false || s.enabled === false) return;
     const day = new Date().toISOString().slice(0, 10), a = o.fl_auto && o.fl_auto.day === day ? o.fl_auto : { day, tries: 0, last: 0 };
-    if (running || a.tries >= MAX_TRIES || Date.now() - a.last < MIN_GAP) return;
+    // 发放窗口内(盯着页面等「下次发放日期」更新):每天最多 14 次、间隔 90 分钟;平时每天最多 4 次、间隔 30 分钟
+    if (running || a.tries >= (urgent ? 14 : MAX_TRIES) || Date.now() - a.last < (urgent ? 90 * 60e3 : MIN_GAP)) return;
     a.tries++; a.last = Date.now();
     chrome.storage.local.set({ fl_auto: a }, () => run(need.filter((k) => k === "reward" || k === "daily")));
   });

@@ -151,9 +151,10 @@ ${over}${pays}
       : `<p class="eta mute">能不能过 ${usd(fc.min)} 还不确定:预计区间 ${usd(fc.full.low)} – ${usd(fc.full.high)},门槛落在区间里。</p>`;
     const cover = Math.min(100, fc.coverage * 100);
     const rv = P.forecastReview(r.fl_reward.joined.payments, r.fl_fc)[0];
-    const review = rv ? `<p class="fine">上一次(${md(rv.d)}发放):当时估 ${usd(rv.mid)}(区间 ${usd(rv.low)} – ${usd(rv.high)}),实际 <b>${usd(rv.actual)}</b>,${rv.inRange ? "落在区间内" : "在区间外"}${rv.err !== null ? `,偏差 ${rv.err >= 0 ? "+" : ""}${Math.round(rv.err * 100)}%` : ""}。</p>` : "";
+    const miss = rv && rv.err !== null && Math.abs(rv.err) > 1;   // 偏差超过 100%:说明默认单价不适合你
+    const review = rv ? `<p class="fine">上一次(${md(rv.d)}发放):当时估 ${usd(rv.mid)}(区间 ${usd(rv.low)} – ${usd(rv.high)}),实际 <b>${usd(rv.actual)}</b>,${rv.inRange ? "落在区间内" : "在区间外"}${rv.err !== null ? `,偏差 ${rv.err >= 0 ? "+" : ""}${Math.round(rv.err * 100)}%` : ""}。${miss ? "那时用的是默认单价,和你的实际差得比较多;现在已经改用你自己的真实单价。" : ""}</p>` : "";
     const note = fc.mode === "prior"
-      ? `<p class="fine">没有官方单价。这里的单价来自社区的说法(每千次合格曝光 $0.55 ~ $1.27,中位 $0.79;是一家卖排期工具的公司报的,无法验证),合格曝光 = 蓝 V 曝光 × ${Math.round(fc.f * 100)}%(${fc.fMeasured ? `按你加入前 ${fc.fN} 天的数据测出来的` : "没测到足够的数据,先按 70% 假设"})。另有旧分成计划的说法是每千次约 1 美分,如果新计划也是这个量级,这一期会不到 ${usd(fc.min)}。<b>以 ${md(fc.next)} 的实际发放为准</b>,发放后这里会改用你自己的真实单价。</p>`
+      ? `<p class="fine">没有官方单价。这里的默认单价是个区间(每千次合格曝光 $${P.PRIOR_PER_K.low} ~ $${P.PRIOR_PER_K.high},中位约 $${P.PRIOR_PER_K.mid}):低端来自社区的说法(无法验证),高端是插件作者自己第一笔真实发放折算出来的值,中位取两者之间。每个人的观众里 Super / Plus 订阅的比例不同,所以只是粗估。合格曝光 = 蓝 V 曝光 × ${Math.round(fc.f * 100)}%(${fc.fMeasured ? `按你加入前 ${fc.fN} 天的数据测出来的` : "没测到足够的数据,先按 70% 假设"})。另有旧分成计划的说法是每千次约 1 美分,如果新计划也是这个量级,这一期会不到 ${usd(fc.min)}。<b>以 ${md(fc.next)} 的实际发放为准</b>,发放后这里会改用你自己的真实单价。</p>`
       : `<p class="fine">按你自己的发放折算:每 1000 次蓝 V 曝光约 ${usd(fc.per.mid * 1000)}(来自 ${fc.payN} 笔发放${fc.payN < 2 ? ",只有一笔,区间先按 ±50%" : ""})。每期单价会有波动,<b>以实际发放为准</b>。</p>`;
     return `<div class="card">${head}
 <div class="prog"><div class="big">≈ ${usd(fc.full.mid)}<small> 整期 · 区间 ${usd(fc.full.low)} – ${usd(fc.full.high)}</small></div></div>

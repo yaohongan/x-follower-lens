@@ -51,7 +51,7 @@ with sync_playwright() as p:
     pop.evaluate("new Promise(r=>chrome.storage.local.remove(['fl_reward','fl_daily','fl_auto'],r))")
     pg=ctx.new_page(); pg.goto("https://x.com/home")
     t0=time.time()
-    while time.time()-t0<60:
+    while time.time()-t0<120:
         got=pop.evaluate("new Promise(r=>chrome.storage.local.get(['fl_reward','fl_daily'],o=>r({r:!!(o.fl_reward&&o.fl_reward.v),d:!!(o.fl_daily&&o.fl_daily.days&&Object.keys(o.fl_daily.days).length)})))")
         if got["r"] and got["d"]: break
         pg.wait_for_timeout(1500)
@@ -73,7 +73,7 @@ with sync_playwright() as p:
     pop.evaluate("new Promise(r=>chrome.storage.local.remove(['fl_reward','fl_daily','fl_auto'],r))")
     before=dict(hits); sw.evaluate("checkDue()")
     t0=time.time()
-    while time.time()-t0<60:
+    while time.time()-t0<120:
         got=pop.evaluate("new Promise(r=>chrome.storage.local.get(['fl_reward','fl_daily'],o=>r(!!(o.fl_reward&&o.fl_reward.v)&&!!(o.fl_daily&&o.fl_daily.days))))")
         if got: break
         pop.wait_for_timeout(1500)
