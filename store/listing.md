@@ -23,6 +23,7 @@ X 不直接显示别人的粉丝数,也看不出一条推文到底火没火。�
 • 账号状态:鼠标放在徽标上,看这个账号有没有受保护、风险提示、认证类型等标记(只读页面自带数据)
 • 评论区标记:大 V 的回复高亮,低质量回复可选淡化
 • 原创奖励进度和粉丝达标预测(可选「每天自动更新」:后台打开并自动关闭 X 的奖励页和账号分析页):弹窗里看原创内容奖励累计曝光、还差多少、约几天达标(估算),以及每日整体曝光、蓝 V 曝光和计入奖励;粉丝涨到下一档约几天(只在你打开奖励页时读取页面数字,数据只存本地)
+• 自己的单价:每个人单价不同,可在设置里填自己的单价;发放后自动用你的真实单价,还能一键复制不含账号名的校准数据(自愿分享,不自动上传)
 • 本期收益预估:按本期蓝 V 曝光估算原创奖励金额(区间 + 把握高低,并反推最低发放额需要多少曝光),发放后用你自己的真实单价校准并对比估算与实际;没有官方单价,以实际发放为准
 • 原创奖励随状态变化:未达标看进度,审核通过后改看发放周期(下次发放日、本期第几天、本期蓝 V 曝光、发放记录),不足最低发放额时提醒;弹窗数据页的卡片可选择显示哪些
 • 回复机会雷达:时间线里刚发、正在起量、作者粉丝多、方向对口的帖子标 🎯「抢回复」,并做回复复盘(回复了 🎯 帖子的回复平均被看多少次)。只读页面已有的数据,存本机
@@ -59,6 +60,7 @@ FEATURES
 • Account status: hover a badge to see flags the page already carries (protected, risk notice, verification type...)
 • Reply markers: highlight replies from big accounts, optionally dim low-quality ones
 • Reward progress and follower ETA: in the popup, see your Original Content Rewards cumulative impressions, how much is left, a rough days-to-goal estimate, and daily total / verified impressions and counted impressions; plus how long until your next follower milestone (reads the number on the rewards page only when you open it; stored locally)
+• Your own rate: payout rates differ per creator, so you can enter your own rate per 1,000 verified impressions; after a payout it is calibrated from your actual payout, and you can copy an anonymous calibration sample to share voluntarily (nothing is uploaded automatically)
 • Income estimate: a range (with a confidence level) for this period's reward from your verified impressions, the impressions needed to reach the minimum payout, and calibration against your actual payouts; X publishes no per-impression rate, so actual payouts always win
 • Reward status that follows your state: progress before you qualify, then your payout cycle (next payout date, day of the period, verified impressions so far, payout history) once enabled, with a warning when a period is on track to fall below the minimum payout
 • Reply radar: marks fresh, fast-rising posts from larger accounts in your niche with 🎯, and reviews how your replies to marked posts performed (local only)

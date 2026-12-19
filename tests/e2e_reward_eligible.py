@@ -57,7 +57,13 @@ with sync_playwright() as p:
     check("第一笔发放前:写明没有官方单价、社区说法、旧计划约 1 美分的可能、以实际发放为准",all(s in txt for s in ("没有官方单价","社区的说法","1 美分","实际发放为准")),txt[-400:])
     fc=pop.evaluate("new Promise(r=>chrome.storage.local.get('fl_fc',o=>r(o.fl_fc)))")
     check("预估快照已存(发放之后用来和实际对比)",bool(fc) and all(v.get("mode")=="prior" for v in fc.values()),fc)
-    pop.evaluate("(a)=>new Promise(r=>chrome.storage.local.set({fl_hideprobe:1},r))",{})
+    # 6. 自己填单价:填 2 → 按「每千次蓝 V 曝光 $2」估算,写明是你填的
+    pop.fill("#rewardRate","2"); pop.wait_for_timeout(1200)
+    txt=pop.evaluate("document.getElementById('insight').innerText.replace(/\\s+/g,' ')")
+    check("设置里填单价 2:卡片改成按你填的单价估算,把握写「按你填的单价」,有区间",all(s in txt for s in ("按你在设置里填的单价","把握:按你填的单价","区间")),txt[:420])
+    pop.fill("#rewardRate",""); pop.wait_for_timeout(1000)
+    txt=pop.evaluate("document.getElementById('insight').innerText.replace(/\\s+/g,' ')")
+    check("清空单价:退回默认区间(把握:低)",("把握:低" in txt) and ("每个人的单价不一样" in txt),txt[:300])
     ctx.close()
 print("ALL PASS" if ok else "SOME FAIL")
 

@@ -7,7 +7,7 @@ import os, sys, glob, time, subprocess
 from concurrent.futures import ThreadPoolExecutor
 HERE = os.path.dirname(os.path.abspath(__file__))
 os.environ.setdefault("CHROMIUM", "/Users/yaohongan/Library/Caches/ms-playwright/chromium-1248/chrome-mac-arm64/Google Chrome for Testing.app/Contents/MacOS/Google Chrome for Testing")
-SERIAL = {"e2e_rewardauto"}   # 用固定端口 8443 起假服务器,不能和自己并行(和别的测试可以)
+SERIAL = {"e2e_rewardauto"}   # 开后台标签页、固定端口 8443:单独跑
 files = sorted(glob.glob(os.path.join(HERE, "e2e_*.py")))
 if sys.argv[1:]: files = [f for f in files if any(k in os.path.basename(f) for k in sys.argv[1:])]
 def run(f):
@@ -27,8 +27,11 @@ for u in sorted(glob.glob(os.path.join(HERE, "unit_*.js"))):
     print(("  ✓ " if r.returncode == 0 else "  ✗ ") + os.path.basename(u)[:-3] + " (单元测试)", flush=True)
     if r.returncode != 0: print("\n".join(l for l in r.stdout.splitlines() if l.startswith("FAIL")))
 T0 = time.time()
+par = [f for f in files if os.path.basename(f)[:-3] not in SERIAL]
+ser = [f for f in files if os.path.basename(f)[:-3] in SERIAL]
 with ThreadPoolExecutor(max_workers=int(os.environ.get("JOBS", "6"))) as ex:
-    res = list(ex.map(run, files))
+    res = list(ex.map(run, par))
+res += [run(f) for f in ser]   # 要开后台标签页、每个只等 30 秒的,和别的测试同时跑会超时:放到最后单独跑
 bad = [r for r in res if not r[1]]
 for name, ok, sec, fails in sorted(res, key=lambda r: r[1]):
     print(("PASS " if ok else "FAIL ") + f"{name} ({sec}s)" + ("" if ok else "\n   " + "\n   ".join(fails[:4])))

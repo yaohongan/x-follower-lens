@@ -5,7 +5,7 @@
   const DOM_KEY = "fl_dom";
   const DEFAULTS = {
     enabled: true, showRatio: false, tierColors: true, hoverCard: true,
-    trackHistory: true, dimLowQuality: true, flow: true, flowFx: true, replyMark: true, replyDim: false, fansBar: true, cardsHidden: "", radar: true, radarMinFollowers: 5000, radarWindow: 60, radarDomains: "", rewardCard: true, rewardAuto: true, fansAuto: false, fansBtn: true, followsAuto: false, followsBar: true, reviewBtn: true, flowSize: "m", notifyMark: true, notifyLine: 10000, fansLines: "3000,10000,30000,50000,100000", cardBtn: true, avatarFx: true, avatarSpin: false, flowPos: "corner", hideForeign: true, layout: "below", maxTags: 3, debug: false,
+    trackHistory: true, dimLowQuality: true, flow: true, flowFx: true, replyMark: true, replyDim: false, fansBar: true, rewardRate: "", cardsHidden: "", radar: true, radarMinFollowers: 5000, radarWindow: 60, radarDomains: "", rewardCard: true, rewardAuto: true, fansAuto: false, fansBtn: true, followsAuto: false, followsBar: true, reviewBtn: true, flowSize: "m", notifyMark: true, notifyLine: 10000, fansLines: "3000,10000,30000,50000,100000", cardBtn: true, avatarFx: true, avatarSpin: false, flowPos: "corner", hideForeign: true, layout: "below", maxTags: 3, debug: false,
     customDomains: "",
     tags: { domain: true, relation: true, bigV: true, farm: true, newAcct: true, oldAcct: true, engaged: true, lowActive: true },
   };
@@ -40,6 +40,8 @@
     if (document.activeElement !== fl) fl.value = settings.fansLines || "";
     const nl = $("notifyLine");
     if (document.activeElement !== nl) nl.value = String(settings.notifyLine || 10000);
+    const rr = $("rewardRate");
+    if (document.activeElement !== rr) rr.value = settings.rewardRate === "" || settings.rewardRate == null ? "" : String(settings.rewardRate);
     $("panel").classList.toggle("off", !settings.enabled);
     const rm = $("radarMinFollowers");
     if (document.activeElement !== rm) rm.value = String(settings.radarMinFollowers || 0);
@@ -142,8 +144,9 @@ ${over}${pays}
     const { r, now } = c;
     const rw = P.rewardSummary(r.fl_reward, now);
     if (!rw || rw.phase !== "joined") return "";
-    const fc = P.incomeForecast(r.fl_reward, r.fl_daily, now);
-    const cls = fc && fc.confidence ? (fc.confidence === "低" ? "lo" : fc.confidence === "中" ? "mid" : "hi") : "";
+    const userRate = Number(settings && settings.rewardRate) || 0;
+    const fc = P.incomeForecast(r.fl_reward, r.fl_daily, now, { userRate });
+    const cls = fc && fc.confidence ? (fc.confidence === "低" ? "lo" : fc.confidence === "高" ? "hi" : "mid") : "";
     const head = `<div class="card-h"><div><b>本期收益预估</b><small>按本期蓝 V 曝光和发放记录推算</small></div><div class="card-act">${fc && fc.confidence ? `<span class="conf c-${cls}">把握:${fc.confidence}</span>` : ""}<button type="button" class="ic" data-act="refresh" title="现在去 X 读一次最新数据">${ICON.refresh}</button></div></div>`;
     if (!fc || fc.mode === "none") return `<div class="card">${head}<div class="empty">本期还没有每日曝光数据。点右上角刷新,或打开一次 X 的「账号分析」页,就能开始估算。</div></div>`;
     const verdict = fc.verdict === "likely" ? `<p class="eta">✓ 照这个速度,大概率能过 ${usd(fc.min)} 的最低发放额。</p>`
@@ -154,8 +157,11 @@ ${over}${pays}
     const miss = rv && rv.err !== null && Math.abs(rv.err) > 1;   // 偏差超过 100%:说明默认单价不适合你
     const review = rv ? `<p class="fine">上一次(${md(rv.d)}发放):当时估 ${usd(rv.mid)}(区间 ${usd(rv.low)} – ${usd(rv.high)}),实际 <b>${usd(rv.actual)}</b>,${rv.inRange ? "落在区间内" : "在区间外"}${rv.err !== null ? `,偏差 ${rv.err >= 0 ? "+" : ""}${Math.round(rv.err * 100)}%` : ""}。${miss ? "那时用的是默认单价,和你的实际差得比较多;现在已经改用你自己的真实单价。" : ""}</p>` : "";
     const note = fc.mode === "prior"
-      ? `<p class="fine">没有官方单价。这里的默认单价是个区间(每千次合格曝光 $${P.PRIOR_PER_K.low} ~ $${P.PRIOR_PER_K.high},中位约 $${P.PRIOR_PER_K.mid}):低端来自社区的说法(无法验证),高端是插件作者自己第一笔真实发放折算出来的值,中位取两者之间。每个人的观众里 Super / Plus 订阅的比例不同,所以只是粗估。合格曝光 = 蓝 V 曝光 × ${Math.round(fc.f * 100)}%(${fc.fMeasured ? `按你加入前 ${fc.fN} 天的数据测出来的` : "没测到足够的数据,先按 70% 假设"})。另有旧分成计划的说法是每千次约 1 美分,如果新计划也是这个量级,这一期会不到 ${usd(fc.min)}。<b>以 ${md(fc.next)} 的实际发放为准</b>,发放后这里会改用你自己的真实单价。</p>`
-      : `<p class="fine">按你自己的发放折算:每 1000 次蓝 V 曝光约 ${usd(fc.per.mid * 1000)}(来自 ${fc.payN} 笔发放${fc.payN < 2 ? ",只有一笔,区间先按 ±50%" : ""})。每期单价会有波动,<b>以实际发放为准</b>。</p>`;
+      ? `<p class="fine">没有官方单价,而且<b>每个人的单价不一样</b>(观众里 Super / Plus 订阅的比例不同)。这里的默认区间是每千次蓝 V 曝光 ${usd(fc.per.low * 1000)} ~ ${usd(fc.per.high * 1000)}(中位约 ${usd(fc.per.mid * 1000)}),来自社区的说法和 ${fc.refs} 位创作者的真实发放,只是粗估。<b>想更准:在「设置 → 原创奖励」里填你自己的单价</b>;发放之后会自动改用你自己的真实单价。另有旧分成计划的说法是每千次约 1 美分,如果新计划也是这个量级,这一期会不到 ${usd(fc.min)}。<b>以 ${md(fc.next)} 的实际发放为准</b>。</p>`
+      : fc.mode === "manual"
+      ? `<p class="fine">按你在设置里填的单价:每 1000 次蓝 V 曝光 ${usd(userRate)}(区间取 ±30%)。第一笔发放之后会自动改用你的真实单价。<b>以 ${md(fc.next)} 的实际发放为准</b>。</p>`
+      : `<p class="fine">按你自己的发放折算:每 1000 次蓝 V 曝光约 ${usd(fc.per.mid * 1000)}(来自 ${fc.payN} 笔发放${fc.payN < 2 ? ",只有一笔,区间先按 ±50%" : ""})。每期单价会有波动,<b>以实际发放为准</b>。${fc.userRateIgnored ? "你在设置里填的单价没有用上,因为已经有真实发放了。" : ""}</p>
+<button type="button" class="more" data-act="copycal">复制我的校准数据(不含账号名;愿意的话发给开发者,用来整理参考表) ${ICON.chev}</button>`;
     return `<div class="card">${head}
 <div class="prog"><div class="big">≈ ${usd(fc.full.mid)}<small> 整期 · 区间 ${usd(fc.full.low)} – ${usd(fc.full.high)}</small></div></div>
 <div class="sub"><span>已过 ${fc.dayIdx} / ${fc.period} 天 · 到今天约 ${usd(fc.soFar.mid)}</span><span>蓝 V 曝光预计 ${fmtK(fc.vFull)}</span></div>
@@ -229,7 +235,7 @@ ${top.length ? `<table class="dtab"><thead><tr><th>回复了谁</th><th></th><th
     $("cardToggles").innerHTML = CARDS.map((k) => `<label class="chip"><input type="checkbox" data-card="${k.id}"${hidden.includes(k.id) ? "" : " checked"}><span>${k.name}</span></label>`).join("");
   }
 
-  let refreshing = 0;
+  let refreshing = 0, lastCtx = null;
   function renderInsight() {
     // 只读几个很小的键。整份粉丝数历史(约 2MB)弹窗不碰:「记了多少个账号」和你自己那一条由内容脚本另存在 fl_meta 里
     chrome.storage.local.get(["fl_reward", "fl_daily", "fl_me", "fl_fc"], (r) => {
@@ -239,7 +245,8 @@ ${top.length ? `<table class="dtab"><thead><tr><th>回复了谁</th><th></th><th
       sum = sum || { n: 0, meHist: [], replies: [] };
       const now = Date.now();
       const c = { r, sum, now };
-      const snap = P.snapshotForecast(r.fl_reward, r.fl_daily, r.fl_fc, now);   // 存一份当期的预估,发放之后拿来和实际对比
+      lastCtx = c;
+      const snap = P.snapshotForecast(r.fl_reward, r.fl_daily, r.fl_fc, now, { userRate: Number(settings && settings.rewardRate) || 0 });   // 存一份当期的预估,发放之后拿来和实际对比
       if (snap) { r.fl_fc = snap; chrome.storage.local.set({ fl_fc: snap }); }
       const hidden = String((settings && settings.cardsHidden) || "").split(",");
       let html = CARDS.filter((k) => !hidden.includes(k.id)).map((k) => k.render(c)).join("");
@@ -253,6 +260,14 @@ ${top.length ? `<table class="dtab"><thead><tr><th>回复了谁</th><th></th><th
   $("insight").addEventListener("click", (e) => {
     const b = e.target.closest("[data-act]");
     if (!b) return;
+    if (b.dataset.act === "copycal" && lastCtx) {
+      const fl = lastCtx.sum.meHist && lastCtx.sum.meHist.length ? lastCtx.sum.meHist[lastCtx.sum.meHist.length - 1][1] : 0;
+      const s = P.calibrationSample(lastCtx.r.fl_reward, lastCtx.r.fl_daily, fl, Date.now());
+      const old = b.innerHTML;
+      if (!s) { b.textContent = "还没有可用的发放记录"; setTimeout(() => { b.innerHTML = old; }, 1800); return; }
+      navigator.clipboard.writeText(s.text).then(() => { b.textContent = "已复制,可以发给开发者了"; setTimeout(() => { b.innerHTML = old; }, 2200); });
+      return;
+    }
     if (b.dataset.act === "daily") { const open = lsGet("fl_daily_open") !== "1"; lsSet("fl_daily_open", open ? "1" : "0"); renderInsight(); }
     if (b.dataset.act === "refresh") { refreshing = Date.now(); try { chrome.runtime.sendMessage({ type: "fl-refresh" }); } catch (_) {} renderInsight(); setTimeout(renderInsight, 46000); }
   });
@@ -313,6 +328,15 @@ ${top.length ? `<table class="dtab"><thead><tr><th>回复了谁</th><th></th><th
       const m = String(e.target.value).trim().match(/^([\d.]+)\s*(万|w)?$/i);
       const n = m ? Number(m[1]) * (m[2] ? 10000 : 1) : NaN;
       if (settings && n >= 0) { settings.radarMinFollowers = Math.round(n); save(); }
+    }, 400);
+  });
+
+  $("rewardRate").addEventListener("input", (e) => {
+    clearTimeout(taTimer);
+    taTimer = setTimeout(() => {
+      const m = String(e.target.value).trim().replace(/^\$/, "").match(/^([\d.]+)$/);
+      const n = m ? Number(m[1]) : NaN;
+      if (settings) { settings.rewardRate = n > 0 && n < 1000 ? n : ""; save(); renderInsight(); }
     }, 400);
   });
 
