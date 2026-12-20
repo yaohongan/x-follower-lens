@@ -129,7 +129,7 @@
     if (!on) { if (pill) pill.remove(); return; }
     radarHits.set(id, { score: r.score, at: Date.now() });
     const tip = "回复机会:" + r.why.join(" · ") + "。早点去回复,被作者和他的粉丝看到的机会更大(回复不计入奖励曝光,但能带来关注)";
-    const host = article.querySelector('[data-testid="User-Name"] .fl-badge') || article.querySelector(".fl-badge");
+    const host = article.querySelector(".fl-badge");
     if (!host) return;
     if (!pill || pill.parentElement !== host) { if (pill) pill.remove(); pill = document.createElement("span"); pill.className = "fl-rd"; pill.textContent = "🎯 抢回复"; host.append(pill); }
     if (pill.title !== tip) pill.title = tip;
@@ -285,11 +285,10 @@
   let rewardLast = { v: -1, at: 0 }, meLast = "";
   function captureReward() {
     if (!settings || !settings.enabled || !settings.rewardCard || !storage) return;
-    const meLink = document.querySelector('a[data-testid="AppTabBar_Profile_Link"]');
-    const mm = meLink ? /^\/([A-Za-z0-9_]{1,15})$/.exec(meLink.getAttribute("href") || "") : null;
-    if (mm && mm[1] !== meLast) { meLast = mm[1]; storage.set({ fl_me: meLast }); }
+    const meH = XD.meHandle();
+    if (meH && meH !== meLast) { meLast = meH; storage.set({ fl_me: meLast }); }
     if (!/^\/i\/jf\/creators\/original_content_rewards/.test(location.pathname)) return;
-    const main = document.querySelector('[data-testid="primaryColumn"]') || document.querySelector("main");
+    const main = XD.primaryColumn();
     if (!main) return;
     // 真实页面上累计数(如 373.1K)是一个单独的 <p>,紧跟在「过去 90 天内…已验证首页时间线曝光」那段说明后面。
     // 所以不挑标签和字号:取说明之后第一个"整段就是一个数字"的叶子节点;数字要么带 K/M/万,要么 ≥1000;和目标(50 万)相同的跳过。
@@ -497,7 +496,7 @@
   function markNotifs() {
     const on = settings.notifyMark && settings.enabled && /^\/notifications/.test(location.pathname);
     const line = Number(settings.notifyLine) > 0 ? Number(settings.notifyLine) : 10000;
-    const nodes = [...document.querySelectorAll('article[data-testid="notification"]')];
+    const nodes = XD.notificationArticles();
     // 同一个人先关注了你、又点了赞,那条点赞通知里也有他:用通知左边的图标区分(关注 = 小人图标,不依赖界面语言)。
     // X 哪天换了图标,页面上一个"小人图标"都找不到时,退回只按用户名匹配
     const sigOf = (a) => { const p = a.querySelector("svg path"); const d = p && p.getAttribute("d"); return d ? d.slice(0, PERSON_SIG.length) : ""; };
@@ -559,13 +558,8 @@
   }
 
   // ---------- 渲染 ----------
-  function handleOf(container) {
-    for (const a of container.querySelectorAll('a[role="link"][href^="/"]')) {
-      const m = a.getAttribute("href").match(/^\/([A-Za-z0-9_]{1,15})$/);
-      if (m && a.textContent.trim().startsWith("@")) return m[1].toLowerCase();
-    }
-    return null;
-  }
+  const XD = window.FollowerLensDom;
+  const handleOf = (container) => XD.handleOf(container);
 
   function buildBadge(handle, compact) {
     const u = users.get(handle);
@@ -637,7 +631,16 @@
     const host = row && row.parentElement;
     if (!row || !host) return null;
     const rs = getComputedStyle(row), hs = getComputedStyle(host);
-    return rs.display === "flex" && rs.flexDirection === "row" && hs.flexDirection === "column" ? row : null;
+    if (rs.display === "flex" && rs.flexDirection === "row" && hs.flexDirection === "column") return row;
+    // 新版结构:名字区(头像+名字+@ID+时间)是头部整行的直接子元素,右边是「更多」菜单按钮。往上找 4 层内的"横向 flex 行,父级纵向 flex,行里有名字区之外的按钮"
+    let e = un.parentElement;
+    for (let i = 0; e && i < 4; i++, e = e.parentElement) {
+      const hst = e.parentElement;
+      if (!hst) return null;
+      const a = getComputedStyle(e), b = getComputedStyle(hst);
+      if (a.display === "flex" && a.flexDirection === "row" && b.flexDirection === "column" && [...e.querySelectorAll("button")].some((x) => !un.contains(x))) return e;
+    }
+    return null;
   }
 
   // 名字或 @ID 因为空间不够被省略(...)了吗
@@ -688,7 +691,7 @@
   function decorateCell(cell, anchor) {
     const handle = handleOf(cell);
     if (!handle || !users.has(handle)) return;
-    const compact = !!cell.closest('[data-testid="sidebarColumn"]');
+    const compact = XD.inSidebar(cell);
     const sig = sigOf(handle, compact);
     const old = cell.querySelector(".fl-badge");
     if (old && old.dataset.flHandle === handle && old.dataset.flSig === sig) return;
@@ -704,6 +707,8 @@
   function tweetIdOf(article) {
     // 推文自己的编号:优先取"发布时间"那条链接(里面有 <time>)。引用推文卡片里也有 /status/ 链接,而且在详情页上排在时间链接前面,
     // 取到它就会拿被引用那条推文的浏览量和时间来算,10 次浏览的推文被标成"喷发"。所以引用卡片里的链接一律跳过。
+    const own = XD.ownStatusId(article);   // 新版:名字区里的那条 /status/ 链接就是这条推文自己的(引用卡片在正文里,不会混进来)
+    if (own && tweetInfo.has(own)) return own;
     const inQuote = (a) => !!a.closest('[data-testid="quoteTweet"]');
     const idOf = (a) => { const m = a.getAttribute("href").match(/\/status\/(\d+)/); return m && tweetInfo.has(m[1]) ? m[1] : null; };
     for (const a of article.querySelectorAll('a[href*="/status/"]')) { if (inQuote(a) || !a.querySelector("time")) continue; const id = idOf(a); if (id) return id; }
@@ -834,7 +839,7 @@
     if (!chip || !chip.isConnected || chip.dataset.flPlace === "b") return;
     if (settings.flowPos === "header" && !settings.hideForeign) return;   // 这个模式要让到别家流速标的左边,由 avoidOverlays 负责
     const art = chip.closest("article");
-    const un = art && art.querySelector('[data-testid="User-Name"]');
+    const un = art && XD.userName(art);
     if (!un) return;
     const ur = un.getBoundingClientRect(), cr = chip.getBoundingClientRect();
     let L = Infinity, ref = null;
@@ -927,7 +932,7 @@
       return;
     }
 
-    const un = article.querySelector('[data-testid="User-Name"]');
+    const un = XD.userName(article);
     const link = article.querySelector('[role="group"] a[href$="/analytics"]');
     // 位置:corner(替换,默认)= 排进标题行(菜单区左边),并把别的插件的流速标隐藏掉,换成我们的;
     //       header = 同样排进标题行,但不隐藏别人的、并让到别人的标左边;auto = 标题行右侧没被占就放标题行,否则放底部;bar = 底部
@@ -980,7 +985,7 @@
       const recheck = () => {
         const c2 = article.querySelector(".fl-flow");
         if (!c2 || !c2.isConnected) return;
-        const un2 = article.querySelector('[data-testid="User-Name"]');
+        const un2 = XD.userName(article);
         const row2 = un2 && headerRow(un2);
         if (!row2) return;
         snapRight(c2);
@@ -1039,7 +1044,8 @@
   }
 
   function decorateAvatar(article) {
-    const container = article.querySelector('[data-testid^="UserAvatar-Container-"]');
+    const av = XD.avatarOf(article);
+    const container = av && av.el;
     if (!container) return;
     const tier = flowTier.get(article);
     const want = settings.avatarFx && tier >= 0 ? tier : -1;   // 每一档都有(慢档低调,快档华丽);只有没有流速标的推文没有
@@ -1076,7 +1082,7 @@
       let vip = false, dim = false;
       if (m && settings.enabled && (settings.replyMark || settings.replyDim)) {
         const id = tweetIdOf(a);
-        const un = a.querySelector('[data-testid="User-Name"]');
+        const un = XD.userName(a);
         const handle = un && handleOf(un);
         const u = handle && users.get(handle);
         if (u && id !== m[1]) {
@@ -1203,7 +1209,7 @@
   function maybeAutoStart(kind, owner, enabled) {
     const verified = kind === "fans" && onVerifiedPage();
     const forced = autoPending && autoPending.owner === owner && autoPending.kind === kind && Date.now() - autoPending.at < 30000;
-    if ((!enabled && !forced) || auto.running || !document.querySelector('[data-testid="UserCell"]')) return;
+    if ((!enabled && !forced) || auto.running || !XD.userCells().length) return;
     const key = owner + "|" + kind + "|" + (verified ? "v" : "");
     if (!forced && Date.now() - (autoLast.get(key) || 0) < 10 * 60e3) return;   // 刚跑过(或刚被你取消),别自己又开始
     autoLast.set(key, Date.now());
@@ -1216,7 +1222,7 @@
   function ensureFansBar() {
     const old = document.querySelector(".fl-fans-bar");
     const owner = settings.fansBar && settings.enabled ? fansOwner() : null;
-    const tabs = owner && document.querySelector('[data-testid="primaryColumn"] [role="tablist"]');
+    const tabs = owner && (XD.primaryColumn() || document).querySelector('[role="tablist"]');
     if (!tabs) { if (old) old.remove(); return; }
     if (!listsFor.has(owner)) { ensureLists(owner); return; }
     const rec = fans.get(owner), vpage = onVerifiedPage();
@@ -1228,7 +1234,7 @@
     const text = st && auto.running ? st : base + (st ? " · " + st : "");
     // X 的标签栏在一个 sticky 的头部里,在里面插东西会被列表盖住。放在这个头部后面,跟着列表一起滚
     let anchor = tabs;
-    for (let n = tabs.parentElement, i = 0; n && i < 8 && n.getAttribute("data-testid") !== "primaryColumn"; n = n.parentElement, i++) {
+    for (let n = tabs.parentElement, i = 0; n && i < 8 && n.tagName !== "MAIN" && n.getAttribute("data-testid") !== "primaryColumn"; n = n.parentElement, i++) {
       if (getComputedStyle(n).position === "sticky") { anchor = n; break; }
     }
     let bar = old;
@@ -1318,7 +1324,7 @@
   }
   // ---------- 关注列表分析 ----------
   function stickyAnchor(tabs) {
-    for (let n = tabs.parentElement, i = 0; n && i < 8 && n.getAttribute("data-testid") !== "primaryColumn"; n = n.parentElement, i++) {
+    for (let n = tabs.parentElement, i = 0; n && i < 8 && n.tagName !== "MAIN" && n.getAttribute("data-testid") !== "primaryColumn"; n = n.parentElement, i++) {
       if (getComputedStyle(n).position === "sticky") return n;
     }
     return tabs;
@@ -1326,7 +1332,7 @@
   function ensureFollowsBar() {
     const old = document.querySelector(".fl-fol-bar");
     const owner = settings.followsBar && settings.enabled ? followsOwner() : null;
-    const tabs = owner && document.querySelector('[data-testid="primaryColumn"] [role="tablist"]');
+    const tabs = owner && (XD.primaryColumn() || document).querySelector('[role="tablist"]');
     if (!tabs) { if (old) old.remove(); return; }
     if (!listsFor.has(owner)) { ensureLists(owner); return; }
     const rec = follows.get(owner), n = rec ? rec.rows.size : 0, u = users.get(owner), total = u ? u.following : 0;
@@ -1413,7 +1419,7 @@
     const old = document.querySelector(".fl-rev-btn");
     const handle = settings.reviewBtn ? profileHandle() : null;
     const card = handle && document.querySelector(".fl-card-btn.in-row");
-    const act = handle && document.querySelector('[data-testid="userActions"], [data-testid="editProfileButton"]');
+    const act = handle && XD.profileAct();
     const row = act && act.parentElement && act.parentElement.getBoundingClientRect().height ? act.parentElement : null;
     // 名片图标开着就挨着它放;名片图标被关掉了,也要能单独出现在那排按钮的最左边
     if (!handle || !users.has(handle) || !(card || row)) { if (old) old.remove(); return; }
@@ -1450,7 +1456,7 @@
     b.addEventListener("mouseenter", () => placeTip(b, '<div class="fl-tip-h">👥 粉丝构成</div><div class="fl-tip-n">自动加载他的粉丝列表,统计 ≥3000、≥1 万粉丝各有多少(需要一分钟左右,期间页面会锁定)</div>'));
     b.addEventListener("mouseleave", hideTip);
     anchor.insertAdjacentElement("afterend", b);
-    const act = document.querySelector('[data-testid="userActions"], [data-testid="editProfileButton"]');
+    const act = XD.profileAct();
     if (act) { alignCardBtn(b, act); setTimeout(() => alignCardBtn(b, act), 800); setTimeout(() => alignCardBtn(b, act), 2500); }
   }
 
@@ -1505,9 +1511,9 @@
   function ensureCardBtn() {
     const old = document.querySelector(".fl-card-btn");
     const handle = settings.cardBtn ? profileHandle() : null;
-    const un = handle && document.querySelector('[data-testid="UserName"]');
+    const un = handle && XD.profileName();
     if (!un || !users.has(handle)) { if (old) old.remove(); return; }
-    const act = document.querySelector('[data-testid="userActions"], [data-testid="editProfileButton"]');
+    const act = XD.profileAct();
     const row = act && act.parentElement && act.parentElement.getBoundingClientRect().height ? act.parentElement : null;
     if (old && old.dataset.h === handle && old.isConnected && (row ? old.parentElement === row && row.firstElementChild === old : old.previousElementSibling === un)) return;
     if (old) old.remove();
@@ -1564,7 +1570,7 @@
   }
   async function loadAvatar(handle, onBetter) {
     const u = users.get(handle);
-    const cont = [...document.querySelectorAll('[data-testid^="UserAvatar-Container-"]')].find((e) => e.dataset.testid.slice(21).toLowerCase() === handle);
+    const cont = XD.avatarFor(handle);
     const img0 = (cont && cont.querySelector("img")) || document.querySelector('a[href$="/photo"] img');
     const small = (img0 && img0.src) || (u && u.avatar) || "";
     const big = small && small.replace(/_(normal|bigger|200x200|reasonably_small|mini|x96)(\.[a-z]+)$/i, "_400x400$2");
@@ -1653,7 +1659,7 @@
 
   function nearArticles() {
     const out = [];
-    for (const a of document.querySelectorAll('article[data-testid="tweet"]')) {
+    for (const a of XD.tweets()) {
       if (!watched.has(a)) { watched.add(a); io.observe(a); ioVis.observe(a); }
       if (near.has(a)) out.push(a);
     }
@@ -1668,13 +1674,10 @@
     const arts = nearArticles();
     // 先放流速标,再放粉丝徽标:头部放不下时,让粉丝徽标换行,流速标保留文字
     arts.forEach(decorateFlow);
-    for (const a of arts) { const un = a.querySelector('[data-testid="User-Name"]'); if (un) decorateTweet(un); }
+    for (const a of arts) { const un = XD.userName(a); if (un) decorateTweet(un); }
     arts.forEach(decorateAvatar);
     arts.forEach(decorateRadar);
-    document.querySelectorAll('[data-testid="UserCell"]').forEach((cell) => {
-      const nameBlock = cell.querySelector('[dir="ltr"]')?.closest("div");
-      decorateCell(cell, nameBlock && nameBlock.parentElement);
-    });
+    XD.userCells().forEach((cell) => decorateCell(cell, XD.cellAnchor(cell)));
     markReplies(arts);
     markNotifs();
     ensureCardBtn();
@@ -1693,7 +1696,7 @@
   }
 
   // 只关心推文和用户行的变化。我们自己插入的东西、页面上无关区域的变动(计时器、悬停、视频进度……)一律忽略。
-  const REL = 'article, [data-testid="cellInnerDiv"], [data-testid="UserCell"], [data-testid="UserName"]';
+  const REL = 'article, li, h1, [data-testid="cellInnerDiv"], [data-testid="UserCell"], [data-testid="UserName"]';
   function isOurs(n) { return n.nodeType === 1 && (n.id === "fl-tip" || n.id === "fl-hud" || n.id === "fl-card-modal" || (typeof n.className === "string" && n.className.includes("fl-"))); }
   const OURS_SEL = ".fl-badge, .fl-notif-row, .fl-fans-bar, .fl-fol-bar, .fl-rev-btn, .fl-fansbtn, #fl-auto-overlay, #fl-fans-modal, .fl-flow, .fl-ring, .fl-ring-badge, .fl-line, .fl-avx, .fl-card-btn, #fl-card-modal, #fl-tip, #fl-hud";   // 明确的类名选择器,比 [class*="fl-"] 快得多
   new MutationObserver((muts) => {

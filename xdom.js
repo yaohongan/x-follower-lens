@@ -1,0 +1,177 @@
+// X 页面结构的定位层。
+// 为什么要有它:插件以前直接靠 X 的 data-testid 标记找元素(User-Name、UserCell、primaryColumn……)。
+// 2026-12 X 改版,几乎所有 data-testid 都被删了(首页只剩一个搜索框的),插件就什么都找不到,图标全部消失。
+// X 随时可能再改,所以这里不绑死任何一种写法:每个定位函数都是「旧标记还在就用旧的,否则按语义找」。
+// 语义 = 不容易变的东西:article / main / aside / nav / li / [role=group] / [role=tablist] / 指向 /用户名 的链接 / 头像图片地址(profile_images)/ 带 @ 的文字。
+// 这个文件只碰 DOM,不碰插件状态,所以也能整段粘到真实页面的控制台里验证。
+(function (root) {
+  const PROFILE_RE = /^\/([A-Za-z0-9_]{1,15})$/;
+  const RESERVED = new Set(["home", "explore", "notifications", "messages", "i", "settings", "search", "compose", "login", "signup", "tos", "privacy", "intent", "share", "hashtag", "jobs", "lists", "bookmarks", "communities", "premium", "verified-orgs-signup"]);
+  const AVATAR_IMG = 'img[src*="profile_images"]';
+  const q1 = (r, s) => r.querySelector(s);
+
+  // 指向 @用户名 的链接(文字以 @ 开头)。旧版是 a[role=link],新版没有 role,所以不看 role
+  function handleLink(el) {
+    for (const a of el.querySelectorAll('a[href^="/"]')) {
+      if (PROFILE_RE.test(a.getAttribute("href")) && (a.textContent || "").trim().startsWith("@")) return a;
+    }
+    return null;
+  }
+  function handleOf(el) {
+    const a = handleLink(el);
+    return a ? PROFILE_RE.exec(a.getAttribute("href"))[1].toLowerCase() : null;
+  }
+  // 列表行 / 侧栏行里的用户名:先找带 @ 的链接;侧栏新版不显示 @,就用「头像所在的那条指向 /用户名 的链接」
+  function cellHandle(el) {
+    const h = handleOf(el);
+    if (h) return h;
+    for (const a of el.querySelectorAll('a[href^="/"]')) {
+      const m = PROFILE_RE.exec(a.getAttribute("href"));
+      if (m && !RESERVED.has(m[1].toLowerCase()) && a.querySelector(AVATAR_IMG)) return m[1].toLowerCase();
+    }
+    for (const a of el.querySelectorAll('a[href^="/"]')) {
+      const m = PROFILE_RE.exec(a.getAttribute("href"));
+      if (m && !RESERVED.has(m[1].toLowerCase())) return m[1].toLowerCase();
+    }
+    return null;
+  }
+
+  // ---- 栏目 ----
+  const primaryColumn = () => q1(document, '[data-testid="primaryColumn"]') || q1(document, "main");
+  const sidebarColumn = () => q1(document, '[data-testid="sidebarColumn"]') || q1(document, "aside");
+  const inSidebar = (el) => !!el.closest('[data-testid="sidebarColumn"], aside');
+  // 我自己的用户名:左边导航里指向 /用户名 的那条链接(旧版有 AppTabBar_Profile_Link)
+  function meHandle() {
+    const old = q1(document, 'a[data-testid="AppTabBar_Profile_Link"]');
+    const pick = (a) => { const m = a && PROFILE_RE.exec(a.getAttribute("href") || ""); return m && !RESERVED.has(m[1].toLowerCase()) ? m[1] : null; };
+    if (old) return pick(old);
+    for (const a of document.querySelectorAll('nav a[href^="/"], header a[href^="/"]')) { const h = pick(a); if (h) return h; }
+    return null;
+  }
+
+  // ---- 推文 ----
+  const isTweet = (a) => a.matches('[data-testid="tweet"]') || !!a.querySelector('[role="group"]');
+  function tweets(rootEl) {
+    return [...(rootEl || document).querySelectorAll("article")].filter(isTweet);
+  }
+  const unCache = new WeakMap();
+  // 「名字区」:头像(新版在里面)+ 显示名 + @ID + 发布时间,不含右边的「更多」菜单。旧版 = [data-testid=User-Name]。
+  // 新版做法:从 @ID 链接往上走,第一个同时包含「发布时间链接(/status/)」的块就是;详情页的发布时间在正文下面,走不到,就退回「个子不高、不含操作栏和按钮」的最大一层
+  function userName(article) {
+    const old = q1(article, '[data-testid="User-Name"]');
+    if (old) return old;
+    const c = unCache.get(article);
+    if (c && c.isConnected && article.contains(c)) return c;
+    const h = handleLink(article);
+    if (!h) return null;
+    let found = null, e = h.parentElement;
+    for (let i = 0; e && e !== article && i < 8; i++, e = e.parentElement) {
+      if (e.querySelector('[role="group"]')) break;
+      if (e.querySelector('a[href*="/status/"]')) { found = e; break; }
+    }
+    if (found && found.getBoundingClientRect().height > 90) found = null;
+    if (!found) {
+      e = h.parentElement;
+      for (let i = 0; e && e !== article && i < 8; i++, e = e.parentElement) {
+        if (e.querySelector('[role="group"], button, [role="button"]') && e !== h.parentElement) break;
+        if (e.getBoundingClientRect().height <= 72) found = e; else break;
+      }
+    }
+    if (found) unCache.set(article, found);
+    return found;
+  }
+  // 这条推文自己的编号:名字区里的那条 /status/ 链接(发布时间)。引用的推文在正文里,不在名字区里,所以不会拿错
+  function ownStatusId(article) {
+    const un = userName(article);
+    const a = un && un.querySelector('a[href*="/status/"]');
+    const m = a && /\/status\/(\d+)/.exec(a.getAttribute("href"));
+    return m ? m[1] : null;
+  }
+  // 头像:旧版 [data-testid^=UserAvatar-Container-];新版 = 指向 /用户名、里面是 profile_images 头像图的那条链接(取它外面那层,让光环有地方贴)
+  function avatarOf(article) {
+    const old = q1(article, '[data-testid^="UserAvatar-Container-"]');
+    if (old) return { el: old, handle: old.getAttribute("data-testid").slice(21).toLowerCase() };
+    for (const a of article.querySelectorAll('a[href^="/"]')) {
+      const m = PROFILE_RE.exec(a.getAttribute("href"));
+      if (m && a.querySelector(AVATAR_IMG)) {
+        const p = a.parentElement, ra = a.getBoundingClientRect(), rp = p && p.getBoundingClientRect();
+        const el = p && rp && Math.abs(rp.width - ra.width) <= 2 && Math.abs(rp.height - ra.height) <= 2 && getComputedStyle(p).display !== "inline" ? p : a;
+        return { el, handle: m[1].toLowerCase() };
+      }
+    }
+    return null;
+  }
+  // 某个账号在页面上的头像(个人主页用:名片要取它的图)
+  function avatarFor(handle) {
+    for (const e of document.querySelectorAll('[data-testid^="UserAvatar-Container-"]')) if (e.getAttribute("data-testid").slice(21).toLowerCase() === handle) return e;
+    for (const a of document.querySelectorAll('a[href^="/"]')) {
+      const m = PROFILE_RE.exec(a.getAttribute("href"));
+      if (m && m[1].toLowerCase() === handle && a.querySelector(AVATAR_IMG)) return a;
+    }
+    const big = q1(document, 'a[href$="/photo"] img');
+    return big ? big.closest("a") : null;
+  }
+
+  // ---- 列表里的用户行(关注者 / 正在关注 / 侧栏推荐)----
+  // 旧版 [data-testid=UserCell];新版 = main / aside 里的 li,里面有头像图和指向用户的链接
+  function userCells() {
+    const old = document.querySelectorAll('[data-testid="UserCell"]');
+    if (old.length) return [...old];
+    const out = [];
+    for (const li of document.querySelectorAll("main li, aside li")) {
+      if (li.querySelector("article")) continue;                    // 推文不是用户行
+      if (li.querySelector(AVATAR_IMG) && cellHandle(li)) out.push(li);
+    }
+    return out;
+  }
+  // 用户行里放徽标的位置:旧版是名字块的上一层;新版名字块(第一个 dir=ltr 的 @ID 所在的 div)本身,徽标放在它的最下面
+  function cellAnchor(cell) {
+    const nameBlock = (q1(cell, '[dir="ltr"]') || cell).closest("div");
+    if (cell.matches('[data-testid="UserCell"]')) return nameBlock && nameBlock.parentElement;
+    return nameBlock;
+  }
+
+  // ---- 通知 ----
+  function notificationArticles() {
+    const old = [...document.querySelectorAll('article[data-testid="notification"]')];
+    if (old.length) return old;
+    if (!/^\/notifications/.test(location.pathname)) return [];
+    const m = primaryColumn();
+    return m ? [...m.querySelectorAll("article")] : [];
+  }
+
+  // ---- 个人主页 ----
+  // 大头像链接(指向 /用户名/photo)。名片、复盘、粉丝构成三个图标要放在它右边那排按钮里
+  const bigAvatarLink = () => q1(document, 'main a[href$="/photo"]:has(img)') || null;
+  // 那排按钮(更多 / 私信 / 编辑资料 / 关注)的容器,和其中第一个按钮(act)。旧版 act = userActions / editProfileButton
+  function profileAct() {
+    const old = q1(document, '[data-testid="userActions"], [data-testid="editProfileButton"]');
+    if (old) return old;
+    const av = bigAvatarLink();
+    if (!av) return null;
+    let sib = av.parentElement;
+    // 头像所在的那一行(头像 + 右边那排按钮):往上找到有 ≥2 个子元素的块,取头像之后、里面有按钮或链接的那一格
+    for (let i = 0; sib && i < 3; i++, sib = sib.parentElement) {
+      const kids = [...sib.children];
+      const idx = kids.findIndex((k) => k === av || k.contains(av));
+      if (idx >= 0 && kids.length >= 2) {
+        const box = kids.slice(idx + 1).find((k) => k.querySelector("button, a"));
+        // box 里每个按钮各包一层(更多 / 私信 / 关注 / 编辑资料),返回第一格:它的父级就是那排按钮,图标插在最左边
+        if (box) return box.matches("button, a") ? box : box.firstElementChild && box.firstElementChild.querySelector("button, a") ? box.firstElementChild : box.querySelector("button, a");
+      }
+    }
+    return null;
+  }
+  // 名字块:显示名(h1)+ @ID。旧版 [data-testid=UserName]
+  function profileName() {
+    const old = q1(document, '[data-testid="UserName"]');
+    if (old) return old;
+    const h1 = q1(document, "main h1");
+    if (!h1) return null;
+    let e = h1.parentElement;
+    for (let i = 0; e && i < 4; i++, e = e.parentElement) if (handleOf(e) || /@[A-Za-z0-9_]/.test(e.textContent || "")) return e;
+    return h1.parentElement;
+  }
+
+  root.FollowerLensDom = { PROFILE_RE, RESERVED, handleLink, handleOf, cellHandle, primaryColumn, sidebarColumn, inSidebar, meHandle, isTweet, tweets, userName, ownStatusId, avatarOf, avatarFor, userCells, cellAnchor, notificationArticles, bigAvatarLink, profileAct, profileName };
+})(typeof window !== "undefined" ? window : globalThis);

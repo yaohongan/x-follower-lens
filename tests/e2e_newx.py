@@ -1,0 +1,65 @@
+# -*- coding: utf-8 -*-
+"""X 2026-12 改版回归:页面上没有任何 data-testid、推文头部没有 <time>、没有 role=link、列表行是 li。
+结构按真实页面量出来的样子手搭(见 xdom.js 注释)。粉丝透镜必须照样出徽标、流速标、头像环、列表徽标、名片图标。
+运行:python3 tests/e2e_newx.py"""
+import json, tempfile, hashlib, os, subprocess, time
+from playwright.sync_api import sync_playwright
+EXT=os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+EXE=os.environ.get("CHROMIUM","/Users/yaohongan/Library/Caches/ms-playwright/chromium-1248/chrome-mac-arm64/Google Chrome for Testing.app/Contents/MacOS/Google Chrome for Testing")
+def user(h,fol,fing,created,fby=False,ifo=False): return {"__typename":"User","rest_id":h,"core":{"screen_name":h,"name":h,"created_at":created},"relationship_counts":{"followers":fol,"following":fing},"relationship_perspectives":{"followed_by":fby,"following":ifo},"tweet_counts":{"tweets":4321}}
+def tweet(i,u,views,likes,created): return {"__typename":"Tweet","rest_id":str(i),"views":{"count":str(views)},"legacy":{"favorite_count":likes,"retweet_count":0,"reply_count":0,"quote_count":0,"created_at":created},"core":{"user_results":{"result":u}}}
+big=user("bigv",520000,300,"Mon Jan 01 00:00:00 +0000 2016",True,True); farm=user("farm",2000,1900,"Mon Jan 01 00:00:00 +0000 2023")
+me=user("meme",800,300,"Mon Jan 01 00:00:00 +0000 2020")
+now=time.gmtime(time.time()-3600)
+created=time.strftime("%a %b %d %H:%M:%S +0000 %Y",now)
+AV="https://pbs.twimg.com/profile_images/1/x_normal.jpg"
+def art(h,tid):
+    # 新版:名字区(头像 + 显示名 + @ID + 时间)是头部行的直接子元素;没有 <time>;操作栏里没有 analytics 链接
+    return (f'<article role="none"><div style="display:flex;flex-direction:column;width:560px">'
+      f'<div style="display:flex;flex-direction:row;width:560px;height:20px"><div style="display:flex;flex-direction:row;flex:1;position:relative"><div style="display:flex;flex-direction:row;height:40px">'
+      f'<div style="position:relative;width:40px;height:40px"><a href="/{h}" tabindex="-1"><img src="{AV}" width=40 height=40 style="border-radius:50%"></a></div>'
+      f'<div style="display:flex;flex-direction:row;margin-left:8px"><span><a href="/{h}">{h}</a></span><span><a href="/{h}"><span dir="ltr">@{h}</span></a></span></div></div>'
+      f'<span style="margin-left:6px"><a href="/{h}/status/{tid}">1小时</a></span></div>'
+      f'<div style="width:32px"><button aria-label="更多">…</button></div></div>'
+      f'<div dir="auto">tweet text</div><div role="group" aria-label="1 条回复"><button>r</button><button>t</button><button>l</button></div></div></article>')
+def li(h): return (f'<li><div role="link"><a href="/{h}"></a><div><div><a href="/{h}"><div><img src="{AV}" width=40 height=40></div></a>'
+      f'<div><div><div><span><a href="/{h}"><div dir="auto">{h}</div></a></span><span><a href="/{h}"><span dir="ltr">@{h}</span></a></span></div><button>关注</button></div></div></div></div></div></li>')
+HTML=('<!doctype html><html><body style="margin:20px;font-family:sans-serif"><nav aria-label="主要"><a href="/home">h</a><a aria-label="个人资料" href="/meme">me</a></nav>'
+  f'<main style="width:600px">{art("bigv",1)}{art("farm",2)}<ul>{li("bigv")}{li("farm")}</ul></main><aside style="width:380px"><section><ul>{li("bigv")}</ul></section></aside>'
+  '<script>var x=new XMLHttpRequest();x.open("GET","/i/api/graphql/a/HomeTimeline");x.send()</script></body></html>')
+data=json.dumps({"data":[tweet(1,big,100000,6000,created),tweet(2,farm,300,2,created),me]})
+PROF=('<!doctype html><html><body style="margin:20px;font-family:sans-serif"><nav aria-label="主要"><a aria-label="个人资料" href="/meme">me</a></nav><main style="width:600px">'
+  f'<div style="display:flex;flex-direction:column"><div style="display:flex;flex-direction:row;width:570px;height:68px"><a href="/bigv/photo" aria-label="打开个人资料照片" style="display:block;width:136px;height:136px"><div><img src="{AV}" width=136 height=136></div></a><div style="width:0"></div><div style="width:0"></div>'
+  '<div style="display:flex;flex-direction:row;height:36px;align-items:flex-end"><div style="width:36px;height:36px"><button aria-label="更多">…</button></div><div style="width:36px;height:36px"><button>关注</button></div></div></div>'
+  '<div><span><h1>bigv</h1></span><span>@bigv</span></div></div>'
+  '<script>var x=new XMLHttpRequest();x.open("GET","/i/api/graphql/a/UserByScreenName");x.send()</script></main></body></html>')
+PROFDATA=json.dumps({"data":{"user":{"result":big}}})
+ok=True
+def check(n,c,e=""):
+    global ok; ok&=bool(c); print(("PASS " if c else "FAIL ")+n,e)
+with sync_playwright() as p:
+    ctx=p.chromium.launch_persistent_context(tempfile.mkdtemp(),executable_path=EXE,headless=True,args=[f"--disable-extensions-except={EXT}",f"--load-extension={EXT}"],viewport={"width":1100,"height":700})
+    ctx.route("https://x.com/i/api/**",lambda r:r.fulfill(status=200,content_type="application/json",body=data))
+    ctx.route("https://x.com/home",lambda r:r.fulfill(status=200,content_type="text/html",body=HTML))
+    pg=ctx.new_page(); errs=[]; pg.on("pageerror",lambda e:errs.append(str(e)))
+    pg.goto("https://x.com/home"); pg.wait_for_timeout(3000)
+    n=pg.evaluate("document.querySelectorAll('[data-testid]').length"); check("夹具里没有任何 data-testid",n==0,n)
+    s=pg.evaluate("[...document.querySelectorAll('article')].map(a=>{const b=a.querySelector('.fl-badge');return {badge:!!b,text:b?b.innerText:'',flow:!!a.querySelector('.fl-flow'),ring:!!a.querySelector('.fl-ring')}})")
+    print(s)
+    check("推文头部出粉丝徽标(52万 粉丝)","52万" in s[0]["text"],s[0])
+    check("第二条推文也出徽标",s[1]["badge"],s[1])
+    check("推文流速标出现(没有 <time>、没有 analytics 链接也能放)",s[0]["flow"],s[0])
+    check("头像光环出现",s[0]["ring"],s[0])
+    c=pg.evaluate("[...document.querySelectorAll('main ul li, aside li')].map(l=>{const b=l.querySelector('.fl-badge');return {badge:!!b,compact:!!b&&!b.querySelector('.fl-tag'),dim:l.classList.contains('fl-dim')}})")
+    print(c)
+    check("粉丝列表的行出徽标",c[0]["badge"] and c[1]["badge"],c)
+    check("侧栏的行出精简徽标(无标签)",c[2]["badge"] and c[2]["compact"],c)
+    check("互粉号的列表行被淡化",c[1]["dim"] and not c[0]["dim"],c)
+    ctx.route("https://x.com/bigv",lambda r:r.fulfill(status=200,content_type="text/html",body=PROF))
+    pg.unroute("https://x.com/i/api/**"); ctx.route("https://x.com/i/api/**",lambda r:r.fulfill(status=200,content_type="application/json",body=PROFDATA))
+    pg.goto("https://x.com/bigv"); pg.wait_for_timeout(3500)
+    r=pg.evaluate("(()=>{const b=document.querySelector('.fl-card-btn');return b?{inRow:b.classList.contains('in-row'),first:b.parentElement.firstElementChild===b,siblings:b.parentElement.children.length}:null})()")
+    check("个人主页:名片图标放进那排按钮的最左边(新结构没有 userActions)",r and r["inRow"] and r["first"],r)
+    check("无页面报错",not errs,errs)
+    ctx.close()
+print("ALL PASS" if ok else "SOME FAIL")
