@@ -36,7 +36,7 @@ V = [
     "https://github.com/yaohongan/x-follower-lens/issues",
     block_after("**单一用途说明(Single purpose)**"),
     row("| storage |"),
-    row("| 内容脚本"),
+    row("| 主机权限"),
     block_after("**隐私政策 URL**"),
 ]
 
