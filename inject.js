@@ -5,7 +5,7 @@
 //   3. 响应里没有粉丝数就丢掉,不传给内容脚本(原生字符串查找,很快)
 (() => {
   const SOURCE = "follower-lens";
-  const isGraphql = (url) => typeof url === "string" && url.includes("/i/api/graphql/");
+  const isGraphql = (url) => typeof url === "string" && (url.includes("/i/api/graphql/") || /^https?:\/\/api\.(?:x|twitter)\.com\/graphql\//.test(url));   // 2026-12 起 X 把接口从 x.com/i/api/graphql 搬到了 api.x.com/graphql
   // 接口名(URL 里 /graphql/<哈希>/<接口名>)里带这些词的才可能有用户/推文数据
   const WANT = /\/graphql\/[^/]+\/[A-Za-z]*(?:Timeline|Tweet|Search|Follow|User|List|Bookmark|Like|Notification|Communit|Explore|Retweeter|Favoriter|Conversation|Thread|Profile|Trend|Topic|Article|Mute|Block|Home|Recommend|Sidebar|Page|Quote|Space)/i;
   const relevant = (text) => typeof text === "string" && (text.includes('"relationship_counts"') || text.includes('"followers_count"'));

@@ -26,20 +26,20 @@ def li(h): return (f'<li><div role="link"><a href="/{h}"></a><div><div><a href="
       f'<div><div><div><span><a href="/{h}"><div dir="auto">{h}</div></a></span><span><a href="/{h}"><span dir="ltr">@{h}</span></a></span></div><button>关注</button></div></div></div></div></div></li>')
 HTML=('<!doctype html><html><body style="margin:20px;font-family:sans-serif"><nav aria-label="主要"><a href="/home">h</a><a aria-label="个人资料" href="/meme">me</a></nav>'
   f'<main style="width:600px">{art("bigv",1)}{art("farm",2)}<ul>{li("bigv")}{li("farm")}</ul></main><aside style="width:380px"><section><ul>{li("bigv")}</ul></section></aside>'
-  '<script>var x=new XMLHttpRequest();x.open("GET","/i/api/graphql/a/HomeTimeline");x.send()</script></body></html>')
+  '<script>var x=new XMLHttpRequest();x.open("GET","https://api.x.com/graphql/abc/HomeTimeline");x.send()</script></body></html>')
 data=json.dumps({"data":[tweet(1,big,100000,6000,created),tweet(2,farm,300,2,created),me]})
 PROF=('<!doctype html><html><body style="margin:20px;font-family:sans-serif"><nav aria-label="主要"><a aria-label="个人资料" href="/meme">me</a></nav><main style="width:600px">'
   f'<div style="display:flex;flex-direction:column"><div style="display:flex;flex-direction:row;width:570px;height:68px"><a href="/bigv/photo" aria-label="打开个人资料照片" style="display:block;width:136px;height:136px"><div><img src="{AV}" width=136 height=136></div></a><div style="width:0"></div><div style="width:0"></div>'
   '<div style="display:flex;flex-direction:row;height:36px;align-items:flex-end"><div style="width:36px;height:36px"><button aria-label="更多">…</button></div><div style="width:36px;height:36px"><button>关注</button></div></div></div>'
   '<div><span><h1>bigv</h1></span><span>@bigv</span></div></div>'
-  '<script>var x=new XMLHttpRequest();x.open("GET","/i/api/graphql/a/UserByScreenName");x.send()</script></main></body></html>')
+  '<script>var x=new XMLHttpRequest();x.open("GET","https://api.x.com/graphql/abc/UserByScreenName");x.send()</script></main></body></html>')
 PROFDATA=json.dumps({"data":{"user":{"result":big}}})
 ok=True
 def check(n,c,e=""):
     global ok; ok&=bool(c); print(("PASS " if c else "FAIL ")+n,e)
 with sync_playwright() as p:
     ctx=p.chromium.launch_persistent_context(tempfile.mkdtemp(),executable_path=EXE,headless=True,args=[f"--disable-extensions-except={EXT}",f"--load-extension={EXT}"],viewport={"width":1100,"height":700})
-    ctx.route("https://x.com/i/api/**",lambda r:r.fulfill(status=200,content_type="application/json",body=data))
+    ctx.route("https://api.x.com/graphql/**",lambda r:r.fulfill(status=200,content_type="application/json",headers={"access-control-allow-origin":"https://x.com"},body=data))
     ctx.route("https://x.com/home",lambda r:r.fulfill(status=200,content_type="text/html",body=HTML))
     pg=ctx.new_page(); errs=[]; pg.on("pageerror",lambda e:errs.append(str(e)))
     pg.goto("https://x.com/home"); pg.wait_for_timeout(3000)
@@ -56,7 +56,7 @@ with sync_playwright() as p:
     check("侧栏的行出精简徽标(无标签)",c[2]["badge"] and c[2]["compact"],c)
     check("互粉号的列表行被淡化",c[1]["dim"] and not c[0]["dim"],c)
     ctx.route("https://x.com/bigv",lambda r:r.fulfill(status=200,content_type="text/html",body=PROF))
-    pg.unroute("https://x.com/i/api/**"); ctx.route("https://x.com/i/api/**",lambda r:r.fulfill(status=200,content_type="application/json",body=PROFDATA))
+    ctx.unroute("https://api.x.com/graphql/**"); ctx.route("https://api.x.com/graphql/**",lambda r:r.fulfill(status=200,content_type="application/json",headers={"access-control-allow-origin":"https://x.com"},body=PROFDATA))
     pg.goto("https://x.com/bigv"); pg.wait_for_timeout(3500)
     r=pg.evaluate("(()=>{const b=document.querySelector('.fl-card-btn');return b?{inRow:b.classList.contains('in-row'),first:b.parentElement.firstElementChild===b,siblings:b.parentElement.children.length}:null})()")
     check("个人主页:名片图标放进那排按钮的最左边(新结构没有 userActions)",r and r["inRow"] and r["first"],r)
