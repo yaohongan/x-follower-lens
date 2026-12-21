@@ -7,11 +7,12 @@ from playwright.sync_api import sync_playwright
 EXT=os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 EXE=os.environ.get("CHROMIUM","/Users/yaohongan/Library/Caches/ms-playwright/chromium-1248/chrome-mac-arm64/Google Chrome for Testing.app/Contents/MacOS/Google Chrome for Testing")
 def user(h,fol,fing,created,fby=False,ifo=False): return {"__typename":"User","rest_id":h,"core":{"screen_name":h,"name":h,"created_at":created},"relationship_counts":{"followers":fol,"following":fing},"relationship_perspectives":{"followed_by":fby,"following":ifo},"tweet_counts":{"tweets":4321}}
-def tweet(i,u,views,likes,created): return {"__typename":"Tweet","rest_id":str(i),"views":{"count":str(views)},"legacy":{"favorite_count":likes,"retweet_count":0,"reply_count":0,"quote_count":0,"created_at":created},"core":{"user_results":{"result":u}}}
+def tweet(i,u,views,likes,created_ms):
+    # 改版后的推文格式:legacy 里只剩 lang 之类,点赞数在 counts,发布时间(毫秒)和正文在 details
+    return {"__typename":"Tweet","rest_id":str(i),"views":{"count":str(views)},"legacy":{"lang":"en"},"counts":{"favorite_count":likes,"retweet_count":0,"reply_count":0,"quote_count":0,"bookmark_count":0},"details":{"created_at_ms":created_ms,"full_text":"hello"},"core":{"user_results":{"result":u}}}
 big=user("bigv",520000,300,"Mon Jan 01 00:00:00 +0000 2016",True,True); farm=user("farm",2000,1900,"Mon Jan 01 00:00:00 +0000 2023")
 me=user("meme",800,300,"Mon Jan 01 00:00:00 +0000 2020")
-now=time.gmtime(time.time()-3600)
-created=time.strftime("%a %b %d %H:%M:%S +0000 %Y",now)
+created=int((time.time()-3600)*1000)
 AV="https://pbs.twimg.com/profile_images/1/x_normal.jpg"
 def art(h,tid):
     # 新版:名字区(头像 + 显示名 + @ID + 时间)是头部行的直接子元素;没有 <time>;操作栏里没有 analytics 链接

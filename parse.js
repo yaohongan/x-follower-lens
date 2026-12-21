@@ -217,20 +217,30 @@
   }
 
   function readTweet(t, author) {
+    // 旧格式:点赞数、时间、正文都在 legacy。2026-12 改版后:点赞等数字在 counts,时间(毫秒)和正文在 details,
+    // 「回复的是哪条」在 reply_to_results。两种都认,字段缺哪个就用另一个
     const legacy = t.legacy || {};
-    if (!t.rest_id || legacy.favorite_count === undefined) return null;
+    const counts = t.counts || {};
+    const details = t.details || {};
+    const fav = counts.favorite_count !== undefined ? counts.favorite_count : legacy.favorite_count;
+    if (!t.rest_id || fav === undefined) return null;
     const views = t.views && t.views.count !== undefined ? num(t.views.count) : 0;
+    const ms = Number(details.created_at_ms);
+    const createdAt = legacy.created_at || (ms > 0 ? new Date(ms).toISOString() : null);
+    const pick = (k) => (counts[k] !== undefined ? counts[k] : legacy[k]);
+    const full = legacy.full_text || details.full_text || "";
+    const rt = t.reply_to_results && t.reply_to_results.rest_id;
     return {
       id: t.rest_id,
       author,
       views,
-      createdAt: legacy.created_at || null,
-      replies: num(legacy.reply_count),
-      replyTo: legacy.in_reply_to_status_id_str || null,   // 这条本身是回复(回复的回复不值得去抢)
-      text: legacy.full_text && !/^RT @/.test(legacy.full_text) ? legacy.full_text : "",   // 转推的正文不是作者写的,不算
+      createdAt,
+      replies: num(pick("reply_count")),
+      replyTo: legacy.in_reply_to_status_id_str || rt || null,   // 这条本身是回复(回复的回复不值得去抢)
+      text: full && !/^RT @/.test(full) ? full : "",   // 转推的正文不是作者写的,不算
       interactions:
-        num(legacy.favorite_count) + num(legacy.retweet_count) +
-        num(legacy.reply_count) + num(legacy.quote_count),
+        num(fav) + num(pick("retweet_count")) +
+        num(pick("reply_count")) + num(pick("quote_count")),
     };
   }
 
