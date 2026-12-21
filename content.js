@@ -6,10 +6,6 @@
   const SETTINGS_KEY = "fl_settings";
   const HIST_KEY = "fl_hist";
   const DOM_KEY = "fl_dom";
-  const FANS_KEY = "fl_fans";
-  const FANS_MAX_ROWS = 20000, FANS_MAX_OWNERS = 3;
-  const FOLLOWS_KEY = "fl_follows";
-  const FOLLOWS_MAX_ROWS = 10000, FOLLOWS_MAX_OWNERS = 3;
   const HIST_MAX_USERS = 3000;
   const HIST_MAX_POINTS = 24;
   const HIST_MIN_GAP = 6 * 3600e3;
@@ -25,13 +21,6 @@
   const users = new Map();      // handle -> user
   const tweetSeen = new Set();  // 去重,避免同一条推文重复累计
   const stats = new Map();      // handle -> { views, interactions }
-  // 粉丝构成:owner(正在看的是谁的粉丝列表) -> { ts, rows: Map(handle -> [粉丝数, 关注数, 注册时间ms, 记录时间ms]) }
-  // 只存这几个数字,不存简介和头像;只在本地,不上传
-  const fans = new Map();
-  let fansDirty = false;
-  // 关注列表分析:owner(正在看的是谁的"正在关注"列表) -> { ts, rows: Map(handle -> [粉丝数, 关注数, 注册时间ms, 记录时间ms, 对方是否关注你(1/0)]) }
-  const follows = new Map();
-  let followsDirty = false;
   const authorTweets = new Map();  // 作者 -> Map(推文 id -> { id, views, createdAt, inter, text }),算"TA 平时的水平"和推文复盘用
   const tweetInfo = new Map();  // 推文 id -> { views, createdAt, author }(浏览量取最新一次)
   let settings = null;          // 读完存储后才渲染
@@ -51,7 +40,6 @@
     // 会白白占主线程几百毫秒(量过:大库比空库首个徽标晚 ~280ms),而绝大多数页面根本用不到。
     // 所以:粉丝/关注库只在粉丝/关注页(或第一次需要时)才读;历史等页面空闲时再读。
     // v0.30 起:粉丝/关注库和粉丝数历史放在扩展自己的 IndexedDB(后台脚本管),按需按条读写,不再整份进出 chrome.storage
-    if (onListPath()) ensureLists(fansOwner() || followsOwner());
     storage.get([SETTINGS_KEY, DOM_KEY], (res) => {
       settings = P.mergeSettings(res && res[SETTINGS_KEY]);
       const saved = (res && res[DOM_KEY]) || {};
@@ -61,7 +49,7 @@
     });
     chrome.storage.onChanged.addListener((changes, area) => {
       if (area !== "local") return;
-      if (changes.fl_cleared) { histPending.clear(); histSent.clear(); histCache.clear(); fans.clear(); follows.clear(); scheduleRender(); }  // 弹窗里清除了记录
+      if (changes.fl_cleared) { histPending.clear(); histSent.clear(); histCache.clear(); scheduleRender(); }  // 弹窗里清除了记录
       if (changes[DOM_KEY] && changes[DOM_KEY].newValue === undefined) { domScores.clear(); scheduleRender(); }
       if (!changes[SETTINGS_KEY]) return;
       settings = P.mergeSettings(changes[SETTINGS_KEY].newValue);
@@ -86,23 +74,6 @@
   // ---- 和后台仓库(IndexedDB)通信 ----
   const dbCall = (m) => new Promise((res) => { try { chrome.runtime.sendMessage(m, (r) => { void chrome.runtime.lastError; res(r); }); } catch (_) { res(null); } });
 
-  // ---- 粉丝/关注库:按需读 ----
-  // 库里每个账号一条:这个页面只需要「正在看的这个账号」那一条。以前一次把最近 3 个账号的整份库都取回来(最多 3 万行),
-  // 而且 X 返回的用户数据要等它取完才处理,所以刚打开浏览器后第一次点开关注列表,徽标要晚出来一百多毫秒。
-  // 现在:只取当前账号那一条;徽标只需要 X 返回的用户数据,不等库,统计等库读到再合并(见 handleMessageInner)。
-  const listsFor = new Set(), listsP = new Map();
-  const onListPath = () => /\/(?:followers|verified_followers|following|followers_you_follow)\/?$/i.test(location.pathname);
-  function buildLists(res) {
-    const sf = (res && res.fans) || {};
-    for (const o in sf) if (!fans.has(o)) fans.set(o, { ts: sf[o].ts || 0, full: !!sf[o].full, vfull: !!sf[o].vfull, rows: new Map(Object.entries(sf[o].rows || {})) });
-    const sg = (res && res.follows) || {};
-    for (const o in sg) if (!follows.has(o)) follows.set(o, { ts: sg[o].ts || 0, rows: new Map(Object.entries(sg[o].rows || {})) });
-  }
-  function ensureLists(owner) {
-    if (!owner || listsFor.has(owner)) return Promise.resolve();
-    if (!listsP.has(owner)) listsP.set(owner, dbCall({ type: "db-lists", owner }).then((res) => { buildLists(res); listsFor.add(owner); scheduleRender(); }).catch(() => { listsFor.add(owner); }));
-    return listsP.get(owner);
-  }
   // ---- 回复机会雷达 + 回复复盘 ----
   const radarHits = new Map();     // 推文 id -> { score, at }:标过 🎯 的帖子(你回复时用来判断「是不是按雷达回的」)
   const myReplyIds = new Set();    // 你近 14 天发出的回复 id(再刷到时更新浏览量)
@@ -199,16 +170,6 @@
       for (const [h, v] of rows) obj[h] = [v.ts, v.s];
       out[DOM_KEY] = obj;
     }
-    if (fansDirty) {
-      fansDirty = false;
-      for (const [o, v] of [...fans.entries()].sort((a, b) => b[1].ts - a[1].ts).slice(0, FANS_MAX_OWNERS))
-        if (listsFor.has(o)) dbCall({ type: "db-list-put", store: "fans", owner: o, value: { ts: v.ts, full: v.full ? 1 : 0, vfull: v.vfull ? 1 : 0, rows: Object.fromEntries(v.rows) } });
-    }
-    if (followsDirty) {
-      followsDirty = false;
-      for (const [o, v] of [...follows.entries()].sort((a, b) => b[1].ts - a[1].ts).slice(0, FOLLOWS_MAX_OWNERS))
-        if (listsFor.has(o)) dbCall({ type: "db-list-put", store: "follows", owner: o, value: { ts: v.ts, rows: Object.fromEntries(v.rows) } });
-    }
     // 每个键单独存:chrome.storage 有总量上限(约 10MB),一个键存不进去不能连累其它键(比如历史记录)
     if (storage) for (const k of Object.keys(out)) { try { storage.set({ [k]: out[k] }, () => void chrome.runtime.lastError); } catch (_) {} }
     if (histDirty) scheduleSave();   // 历史还没到保存时间:过会儿再来
@@ -246,7 +207,7 @@
   window.addEventListener("message", (e) => {
     if (e.source !== window || !e.data || e.data.source !== "follower-lens") return;
     msgCount++;
-    if (e.data.rl) { noteRate(e.data.rl); return; }
+    if (e.data.rl) return;   // 列表限流信息:自动加载整份列表已删除,不再使用
     if (e.data.dx) { noteDx(e.data.dx); return; }
     if (e.data.ao) { noteAO(e.data.ao); return; }
     if (!settings) { pending.push({ body: e.data.body, op: e.data.op }); return; }
@@ -385,11 +346,7 @@
     const { users: us, tweets } = P.extract(json);
     const now = Date.now();
     if (op === "CreateTweet") noteMyTweet(json);
-    const isFans = !!(op && /^(BlueVerified)?Followers$/.test(op));
-    if (isFans || op === "Following") {
-      const o = isFans ? fansOwner() : followsOwner(), run = () => (isFans ? captureFans(us, now, op) : captureFollows(us, now));
-      if (!o || listsFor.has(o)) run(); else ensureLists(o).then(run);   // 统计要等库读到再合并;徽标只需要这批用户数据,不等库,下面马上处理
-    } else if (op === "NotificationsTimeline") captureNotifs(json);
+    if (op === "NotificationsTimeline") captureNotifs(json);
     for (const u of us) {
       users.set(u.handle, u);
       recordHistory(u, now);
@@ -436,40 +393,6 @@
     if (tweetSeen.size > 60000) tweetSeen.clear();
     cap(authorTweets, 5000, 4000);
     for (const ai of authorTweets.values()) cap(ai, 600, 400);
-  }
-
-  // ---------- 粉丝构成:边看粉丝列表边记 ----------
-  const FANS_PATH = /^\/([A-Za-z0-9_]{1,15})\/(?:followers|verified_followers)\/?$/i;
-  function fansOwner() { const m = location.pathname.match(FANS_PATH); return m ? m[1].toLowerCase() : null; }
-  // 列表接口的限流信息(每 15 分钟 50 次):op -> { limit, remaining, reset(秒), status, at }
-  const rate = {};
-  let rlCount = 0;
-  function noteRate(rl) { rate[rl.op] = { ...rl, at: Date.now() }; rlCount++; }
-  // 每收到一页列表数据就记一笔:自动加载靠它判断"这一页里有多少是新面孔"
-  const pkt = { count: 0, n: 0, newCount: 0, op: "" };
-  let fansSess = null;   // 这次打开粉丝页的第一页情况:{ key, startSize, firstN, firstNew }
-  function captureFans(us, now, op) {
-    const owner = fansOwner();
-    if (!owner || !settings.fansBar) return;
-    let rec = fans.get(owner);
-    if (!rec) fans.set(owner, (rec = { ts: now, rows: new Map() }));
-    const verified = op === "BlueVerifiedFollowers";
-    const startSize = rec.rows.size;
-    let n = 0, fresh = 0;
-    for (const u of us) {
-      if (u.handle === owner) continue;
-      n++;
-      const old = rec.rows.get(u.handle);
-      if (!old) fresh++;
-      rec.rows.set(u.handle, [u.followers, u.following, u.createdAt ? new Date(u.createdAt).getTime() || 0 : 0, now, (old && old[4]) || verified ? 1 : 0]);
-    }
-    if (rec.rows.size > FANS_MAX_ROWS) {
-      [...rec.rows.entries()].sort((a, b) => a[1][3] - b[1][3]).slice(0, rec.rows.size - FANS_MAX_ROWS).forEach(([h]) => rec.rows.delete(h));
-    }
-    if (!fansSess || fansSess.key !== location.pathname) fansSess = { key: location.pathname, startSize, firstN: n, firstNew: fresh };
-    pkt.count++; pkt.n = n; pkt.newCount = fresh; pkt.op = op || "";
-    rec.ts = now; fansDirty = true;
-    scheduleSave();
   }
 
   // ---------- 新粉丝提醒:通知页里"谁关注了你" ----------
@@ -535,26 +458,6 @@
       a.classList.toggle("fl-notif-vip", vip);
       a.dataset.flN = sig;
     }
-  }
-
-  // ---------- 关注列表分析:边看"正在关注"列表边记 ----------
-  const FOLLOWS_PATH = /^\/([A-Za-z0-9_]{1,15})\/following\/?$/i;
-  function followsOwner() { const m = location.pathname.match(FOLLOWS_PATH); return m ? m[1].toLowerCase() : null; }
-  function captureFollows(us, now) {
-    const owner = followsOwner();
-    if (!owner || !settings.followsBar) return;
-    let rec = follows.get(owner);
-    if (!rec) follows.set(owner, (rec = { ts: now, rows: new Map() }));
-    for (const u of us) {
-      if (u.handle === owner) continue;
-      rec.rows.set(u.handle, [u.followers, u.following, u.createdAt ? new Date(u.createdAt).getTime() || 0 : 0, now, u.followedBy ? 1 : 0]);
-    }
-    if (rec.rows.size > FOLLOWS_MAX_ROWS) {
-      [...rec.rows.entries()].sort((a, b) => a[1][3] - b[1][3]).slice(0, rec.rows.size - FOLLOWS_MAX_ROWS).forEach(([h]) => rec.rows.delete(h));
-    }
-    pkt.count++; pkt.n = us.length; pkt.newCount = 0; pkt.op = "Following";
-    rec.ts = now; followsDirty = true;
-    scheduleSave();
   }
 
   // ---------- 渲染 ----------
@@ -1096,271 +999,6 @@
     }
   }
 
-  // ---------- 粉丝构成 ----------
-  const fmtPct = (x, n) => (n ? (x / n * 100).toFixed(x / n >= 0.1 ? 0 : 1) : "0") + "%";
-  function fansTotal(owner) { const u = users.get(owner); return u ? u.followers : 0; }
-  // ---------- 自动加载整份列表 ----------
-  // 做法:自己不发任何请求,只是把页面往下滚到最底,让 X 自己的"加载下一页"一页页触发(和你手动往下滚一样),数据到了照旧由已有的逻辑记下来。
-  // 为了不和你抢操作,加载期间整页盖一层遮罩(吞掉点击、滚轮和翻页键),只有"取消"和 Esc 能停。
-  // 额度:X 对列表接口每 15 分钟只给 50 次(每次约 50 位)。页面的响应头会告诉我们还剩几次,用到只剩 RATE_RESERVE 次就停。
-  // 增量:统计完整过一次之后,再打开粉丝页只看最新的一两页——这一页里 90% 以上都是已经统计过的人,就说明没有更多新粉丝了。
-  const AUTO_MAX = 5000, RATE_RESERVE = 1;
-  const auto = { running: false, kind: "", owner: "", stop: false, msg: "", openPanel: false, cancelled: false };
-  const autoLast = new Map();   // owner|kind|verified -> 上一次自动加载结束的时间,避免页面重绘后又自动开始
-  let autoPending = null;       // 主页上的"粉丝构成"图标点了之后:跳到粉丝页要自动开始并在结束后弹面板
-  const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-  const onVerifiedPage = () => /\/verified_followers\/?$/i.test(location.pathname);
-  const resetMin = (rl) => (rl && rl.reset ? Math.max(1, Math.ceil((rl.reset * 1000 - Date.now()) / 60000)) : 15);
-
-  let overlayEl = null;
-  function showOverlay() {
-    if (overlayEl) return;
-    overlayEl = document.createElement("div"); overlayEl.id = "fl-auto-overlay";
-    overlayEl.innerHTML = '<div class="fl-ao-box"><div class="fl-ao-h"></div><div class="fl-ao-bar"><i></i></div><div class="fl-ao-t"></div><div class="fl-ao-n">加载期间页面已锁定,不用操作。这会用掉本时段的列表请求额度,约 15 分钟后恢复;期间你自己打开粉丝页可能暂时报错。</div><button type="button">取消</button></div>';
-    overlayEl.addEventListener("wheel", (e) => e.preventDefault(), { passive: false });
-    overlayEl.addEventListener("touchmove", (e) => e.preventDefault(), { passive: false });
-    overlayEl.querySelector("button").addEventListener("click", () => { auto.stop = true; auto.cancelled = true; auto.msg = "已取消"; });
-    document.documentElement.append(overlayEl);
-  }
-  function hideOverlay() { if (overlayEl) { overlayEl.remove(); overlayEl = null; } }
-  function updateOverlay(n, total, kind, remaining, limit) {
-    if (!overlayEl) return;
-    const what = kind === "fans" ? (onVerifiedPage() ? "认证粉丝" : "粉丝") : "关注的人";
-    overlayEl.querySelector(".fl-ao-h").textContent = `正在分析${what}…`;
-    overlayEl.querySelector(".fl-ao-t").textContent = `已统计 ${n.toLocaleString()}${total ? ` / ${total.toLocaleString()}` : ""} 位${remaining !== undefined && limit ? ` · 本时段额度已用 ${limit - remaining} / ${limit} 次` : ""}`;
-    overlayEl.querySelector(".fl-ao-bar i").style.width = total ? Math.min(100, n / total * 100) + "%" : "30%";
-  }
-  const SCROLL_KEYS = new Set([" ", "PageDown", "PageUp", "Home", "End", "ArrowDown", "ArrowUp"]);
-
-  async function runAuto(kind, owner, opts) {
-    if (auto.running || !owner) return;
-    const store = kind === "fans" ? fans : follows;
-    const ownerOf = kind === "fans" ? fansOwner : followsOwner;
-    const verified = kind === "fans" && onVerifiedPage();
-    const opName = verified ? "BlueVerifiedFollowers" : kind === "fans" ? "Followers" : "Following";
-    const size = () => { const r = store.get(owner); if (!r) return 0; if (!verified) return r.rows.size; let c = 0; for (const v of r.rows.values()) if (v[4]) c++; return c; };
-    const total = () => { if (verified) return 0; const u = users.get(owner); return u ? (kind === "fans" ? u.followers : u.following) : 0; };
-    auto.running = true; auto.kind = kind; auto.owner = owner; auto.stop = false; auto.cancelled = false; auto.msg = ""; auto.openPanel = !!(opts && opts.openPanel);
-    const rec0 = store.get(owner);
-    const startSize = size();
-    const incremental = kind === "fans" && !verified && !!(rec0 && rec0.full) && !!fansSess && fansSess.key === location.pathname && fansSess.startSize > 0;
-    const onKey = (e) => { if (e.key === "Escape") { auto.stop = true; auto.cancelled = true; auto.msg = "已取消"; e.preventDefault(); e.stopPropagation(); } else if (SCROLL_KEYS.has(e.key)) { e.preventDefault(); e.stopPropagation(); } };
-    window.addEventListener("keydown", onKey, true);
-    const showTimer = setTimeout(() => { if (auto.running) { showOverlay(); updateOverlay(size(), total(), kind, rate[opName] && rate[opName].remaining, rate[opName] && rate[opName].limit); } }, 700);
-    let stalls = 0, finished = false, limited = false, upToDate = false;
-    scheduleRender();
-    try {
-      // 增量:这次打开的第一页就已经全是老面孔 → 不用滚
-      if (incremental && fansSess.firstN > 0 && fansSess.firstNew / fansSess.firstN < 0.1) upToDate = true;
-      while (!upToDate && !auto.stop && ownerOf() === owner && size() < AUTO_MAX) {
-        const rl = rate[opName];
-        if (rl && Date.now() - rl.at < 180000 && (rl.remaining <= RATE_RESERVE || rl.status === 429)) { limited = true; break; }
-        const c0 = pkt.count, r0 = rlCount;
-        // 直接滚到页面最底(在真实页面上量过:对最后一个 UserCell 做 scrollIntoView 没用,X 的列表是虚拟化的,滚到底才会触发下一页)
-        window.scrollTo(0, document.documentElement.scrollHeight);
-        await sleep((450 + Math.random() * 350) * PACE_LOAD());   // 每步只等 0.45~0.8 秒:X 的限流是按请求数算的(每 15 分钟 50 次),不是按快慢;以前固定等 1.2~2 秒,等于把加载拖慢了一倍多
-        let waited = 0;
-        while (pkt.count === c0 && rlCount === r0 && waited < 6000 * PACE_LOAD() && !auto.stop && ownerOf() === owner) { await sleep(100 * PACE_LOAD()); waited += 100 * PACE_LOAD(); }
-        updateOverlay(size(), total(), kind, rate[opName] && rate[opName].remaining, rate[opName] && rate[opName].limit);
-        scheduleRender();
-        if (pkt.count === c0) {
-          // 有响应但没有用户数据 = 列表到头了(最后一页是空的);连响应都没有 = 卡住了
-          if (rlCount !== r0) { finished = true; break; }
-          if (++stalls >= 3) break;
-          continue;
-        }
-        stalls = 0;
-        if (incremental && pkt.n > 0 && pkt.newCount / pkt.n < 0.1) { upToDate = true; break; }
-        if (verified && pkt.n <= 3) { finished = true; break; }
-        if (total() && size() >= total() * 0.995) { finished = true; break; }
-      }
-    } finally {
-      clearTimeout(showTimer);
-      window.removeEventListener("keydown", onKey, true);
-      hideOverlay();
-      auto.running = false;
-      autoLast.set(owner + "|" + kind + "|" + (verified ? "v" : ""), Date.now());
-      const n = size(), t = total(), rl = rate[opName];
-      const base = incremental ? fansSess.startSize : startSize;   // 增量时,"新增"要从打开页面前已存的数量算起(第一页数据在开始前就记下了)
-      const done = finished || upToDate || (t && n >= t * 0.97);
-      const rec = store.get(owner);
-      if (rec && !auto.cancelled && done && kind === "fans") { if (verified) rec.vfull = true; else rec.full = true; fansDirty = true; scheduleSave(); }
-      if (!auto.msg) {
-        auto.msg = ownerOf() !== owner ? ""
-          : upToDate ? (n - base > 0 ? `已更新,新增 ${(n - base).toLocaleString()} 位` : "已是最新,没有新增")
-          : done ? "加载完毕"
-          : limited ? `已用满本时段额度,约 ${resetMin(rl)} 分钟后恢复(已统计 ${n.toLocaleString()}${t ? ` / ${t.toLocaleString()}` : ""})`
-          : n >= AUTO_MAX ? `已到上限(${AUTO_MAX.toLocaleString()} 位)` : "停住了:列表到头了,或者 X 暂时限流,过一会儿再点一次";
-      }
-      if (ownerOf() === owner && !auto.cancelled) window.scrollTo(0, 0);
-      if (auto.openPanel && !auto.cancelled && done && kind === "fans") setTimeout(() => { if (fansOwner() === owner) openFans(owner); }, 300);
-      scheduleRender();
-    }
-  }
-  const autoBtnLabel = (kind, owner) => {
-    if (auto.running && auto.kind === kind && auto.owner === owner) return "停止";
-    const rec = kind === "fans" ? fans.get(owner) : null;
-    return rec && (onVerifiedPage() ? rec.vfull : rec.full) ? "检查新增" : "自动加载全部";
-  };
-  function wireAutoBtn(bar, kind, owner) {
-    const b = bar.querySelector(".fl-auto-btn");
-    b.addEventListener("click", (e) => { e.preventDefault(); e.stopPropagation(); if (auto.running) { auto.stop = true; auto.cancelled = true; auto.msg = "已停止"; } else runAuto(kind, owner); });
-  }
-  function maybeAutoStart(kind, owner, enabled) {
-    const verified = kind === "fans" && onVerifiedPage();
-    const forced = autoPending && autoPending.owner === owner && autoPending.kind === kind && Date.now() - autoPending.at < 30000;
-    if ((!enabled && !forced) || auto.running || !XD.userCells().length) return;
-    const key = owner + "|" + kind + "|" + (verified ? "v" : "");
-    if (!forced && Date.now() - (autoLast.get(key) || 0) < 10 * 60e3) return;   // 刚跑过(或刚被你取消),别自己又开始
-    autoLast.set(key, Date.now());
-    const openPanel = !!(forced && autoPending.openPanel);
-    if (forced) autoPending = null;
-    setTimeout(() => { if ((kind === "fans" ? fansOwner() : followsOwner()) === owner) runAuto(kind, owner, { openPanel }); }, 800);
-  }
-  const autoStatus = (kind, owner, n, total) => auto.running && auto.kind === kind && auto.owner === owner ? (auto.stop ? "正在停止…" : `⏳ 正在加载…已统计 ${n.toLocaleString()}${total ? ` / ${total.toLocaleString()}` : ""}`) : auto.owner === owner && auto.kind === kind && auto.msg ? auto.msg : "";
-
-  function ensureFansBar() {
-    const old = document.querySelector(".fl-fans-bar");
-    const owner = settings.fansBar && settings.enabled ? fansOwner() : null;
-    const tabs = owner && (XD.primaryColumn() || document).querySelector('[role="tablist"]');
-    if (!tabs) { if (old) old.remove(); return; }
-    if (!listsFor.has(owner)) { ensureLists(owner); return; }
-    const rec = fans.get(owner), vpage = onVerifiedPage();
-    let n = rec ? rec.rows.size : 0;
-    if (vpage && rec) { n = 0; for (const v of rec.rows.values()) if (v[4]) n++; }
-    const total = vpage ? 0 : fansTotal(owner);
-    const st = autoStatus("fans", owner, n, total);
-    const base = vpage ? (n ? `🔷 已统计认证粉丝 ${n.toLocaleString()} 位` : "🔷 这里是认证关注者,点「自动加载全部」统计认证粉丝") : (n ? `📊 已统计 ${n.toLocaleString()}${total ? ` / ${total.toLocaleString()}` : ""} 位粉丝` : "📊 点「自动加载全部」,把整份粉丝列表统计出来");
-    const text = st && auto.running ? st : base + (st ? " · " + st : "");
-    // X 的标签栏在一个 sticky 的头部里,在里面插东西会被列表盖住。放在这个头部后面,跟着列表一起滚
-    let anchor = tabs;
-    for (let n = tabs.parentElement, i = 0; n && i < 8 && n.tagName !== "MAIN" && n.getAttribute("data-testid") !== "primaryColumn"; n = n.parentElement, i++) {
-      if (getComputedStyle(n).position === "sticky") { anchor = n; break; }
-    }
-    let bar = old;
-    if (!bar || bar.dataset.o !== owner || bar.previousElementSibling !== anchor) {
-      if (bar) bar.remove();
-      bar = document.createElement("div");
-      bar.className = "fl-fans-bar"; bar.dataset.o = owner;
-      const t = document.createElement("span"); t.className = "fl-fans-t";
-      const g = document.createElement("span"); g.className = "fl-bar-btns";
-      const ab = document.createElement("button"); ab.type = "button"; ab.className = "fl-auto-btn";
-      const b = document.createElement("button"); b.type = "button"; b.textContent = "查看粉丝构成";
-      b.addEventListener("click", (e) => { e.preventDefault(); e.stopPropagation(); openFans(owner); });
-      g.append(ab, b);
-      bar.append(t, g);
-      wireAutoBtn(bar, "fans", owner);
-      anchor.insertAdjacentElement("afterend", bar);
-    }
-    const t = bar.firstElementChild;
-    if (t.textContent !== text) t.textContent = text;
-    const ab = bar.querySelector(".fl-auto-btn"), lab = autoBtnLabel("fans", owner);
-    if (ab.textContent !== lab) ab.textContent = lab;
-    maybeAutoStart("fans", owner, settings.fansAuto);
-  }
-
-  // Esc 关面板:全局只挂一次(以前每打开一次面板挂一个,用按钮关掉时不会摘掉,越攒越多)
-  document.addEventListener("keydown", (e) => { if (e.key === "Escape" && document.getElementById("fl-fans-modal")) closeFans(); });
-  function closeFans() { const m = document.getElementById("fl-fans-modal"); if (m) m.remove(); }
-  function openFans(owner) {
-    closeFans();
-    const rec = fans.get(owner), rows = rec ? [...rec.rows.entries()] : [];
-    const lines = P.parseFansLines(settings.fansLines);
-    const now = Date.now();
-    const sum = P.fansSummary(rows.map(([, r]) => r), lines, now), total = fansTotal(owner);
-    const modal = document.createElement("div"); modal.id = "fl-fans-modal";
-    const box = document.createElement("div"); box.className = "fl-fans-box";
-    const h = (tag, cls, html) => { const e = document.createElement(tag); if (cls) e.className = cls; if (html !== undefined) e.innerHTML = html; return e; };
-    box.append(h("div", "fl-fans-h", `<b>@${esc(owner)}</b> 的粉丝构成`));
-    const cov = total ? Math.min(100, sum.n / total * 100) : null;
-    box.append(h("div", "fl-fans-cov", sum.n ? `已统计 <b>${sum.n.toLocaleString()}</b>${total ? ` / ${total.toLocaleString()} 位粉丝(${cov.toFixed(cov >= 10 ? 0 : 1)}%)` : " 位粉丝"}。${rec && rec.full ? "这是一份完整统计:以后在粉丝页点「检查新增」只补新增的粉丝(已取关的人不会自动扣掉,可点下面的「重新完整分析」)。" : "还没统计完整:到粉丝页点「自动加载全部」,或点主页上的粉丝构成图标。X 对粉丝列表每 15 分钟只给 50 次请求(约 2,500 位),更大的账号一次拿不全。"}` : "还没有数据。点主页上的粉丝构成图标,或到粉丝页点「自动加载全部」。"));
-    if (sum.n) {
-      const vrows = rows.filter(([, r]) => r[4]);
-      if (vrows.length) {
-        const vv = (x) => vrows.filter(([, r]) => r[0] >= x).length;
-        box.append(h("div", "fl-fans-verified", `🔷 认证粉丝 <b>${vrows.length.toLocaleString()}</b> 位${rec && rec.vfull ? "" : "(还没统计完整)"} · ≥ 3000:<b>${vv(3000)}</b> · ≥ 1 万:<b>${vv(10000)}</b> · ≥ 3 万:<b>${vv(30000)}</b>`));
-      } else {
-        box.append(h("div", "fl-fans-verified dim", "🔷 认证粉丝:还没统计。切到粉丝页的「认证关注者」标签,会自动加载(列表很小,几秒就完)。"));
-      }
-    }
-    if (sum.n) {
-      const key = h("div", "fl-fans-key");
-      for (const [lab, n] of [["≥ 3000", sum.ge3k], ["≥ 1万", sum.ge10k], ["≥ 3万", sum.ge30k]]) key.append(h("div", "fl-fans-k", `<b>${n.toLocaleString()}</b><span>${lab}</span><i>${fmtPct(n, sum.n)}</i>`));
-      box.append(key);
-      const max = Math.max(...sum.counts, 1);
-      const bands = h("div", "fl-fans-bands");
-      const detail = h("div", "fl-fans-list");
-      const showBand = (i) => {
-        const lo = i === 0 ? 0 : lines[i - 1], hi = i < lines.length ? lines[i] : Infinity;
-        const list = rows.filter(([, r]) => r[0] >= lo && r[0] < hi).sort((a, b) => b[1][0] - a[1][0]).slice(0, 60);
-        detail.innerHTML = `<div class="fl-fans-lh">${esc(sum.names[i])} · 共 ${sum.counts[i].toLocaleString()} 位${sum.counts[i] > 60 ? ",显示粉丝最多的 60 位" : ""}</div>` +
-          list.map(([hd, r]) => `<a href="https://x.com/${esc(hd)}" target="_blank" rel="noreferrer">@${esc(hd)}<span>${P.fmt(r[0])}</span></a>`).join("");
-        bands.querySelectorAll(".fl-fans-band").forEach((el, k) => el.classList.toggle("on", k === i));
-      };
-      sum.names.forEach((name, i) => {
-        const row = h("button", "fl-fans-band", `<span class="n">${esc(name)}</span><span class="b"><i style="width:${Math.max(sum.counts[i] ? 2 : 0, sum.counts[i] / max * 100)}%"></i></span><span class="c">${sum.counts[i].toLocaleString()}<em>${fmtPct(sum.counts[i], sum.n)}</em></span>`);
-        row.type = "button"; row.addEventListener("click", () => showBand(i));
-        bands.append(row);
-      });
-      box.append(bands);
-      box.append(h("div", "fl-fans-extra", `疑似互粉号 <b>${fmtPct(sum.farm, sum.n)}</b> · 注册不到 90 天的新号 <b>${fmtPct(sum.fresh, sum.n)}</b>`));
-      box.append(detail);
-    }
-    const foot = h("div", "fl-fans-foot");
-    const mk = (txt, fn, cls) => { const b = h("button", cls || "", txt); b.type = "button"; b.addEventListener("click", fn); return b; };
-    if (sum.n) {
-      foot.append(mk("导出 CSV", () => {
-        const csv = "\ufeffhandle,粉丝数,关注数,注册时间,认证\n" + rows.map(([hd, r]) => `${hd},${r[0]},${r[1]},${r[2] ? new Date(r[2]).toISOString().slice(0, 10) : ""},${r[4] ? "是" : ""}`).join("\n");
-        const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([csv], { type: "text/csv" })); a.download = `fans-${owner}.csv`; document.body.append(a); a.click(); a.remove();
-      }));
-      foot.append(mk("清除这个账号的统计", () => { fans.delete(owner); dbCall({ type: "db-list-del", store: "fans", owner }); fansDirty = true; flushSaveNow(); closeFans(); scheduleRender(); }, "ghost"));
-    }
-    if (rec && rec.full && fansOwner() === owner && !onVerifiedPage()) foot.append(mk("重新完整分析", () => { rec.full = false; fansDirty = true; flushSaveNow(); closeFans(); runAuto("fans", owner, { openPanel: true }); }, "ghost"));
-    foot.append(mk("关闭", closeFans, "ghost"));
-    box.append(foot);
-    modal.append(box);
-    modal.addEventListener("click", (e) => { if (e.target === modal) closeFans(); });
-    document.documentElement.append(modal);
-  }
-  // ---------- 关注列表分析 ----------
-  function stickyAnchor(tabs) {
-    for (let n = tabs.parentElement, i = 0; n && i < 8 && n.tagName !== "MAIN" && n.getAttribute("data-testid") !== "primaryColumn"; n = n.parentElement, i++) {
-      if (getComputedStyle(n).position === "sticky") return n;
-    }
-    return tabs;
-  }
-  function ensureFollowsBar() {
-    const old = document.querySelector(".fl-fol-bar");
-    const owner = settings.followsBar && settings.enabled ? followsOwner() : null;
-    const tabs = owner && (XD.primaryColumn() || document).querySelector('[role="tablist"]');
-    if (!tabs) { if (old) old.remove(); return; }
-    if (!listsFor.has(owner)) { ensureLists(owner); return; }
-    const rec = follows.get(owner), n = rec ? rec.rows.size : 0, u = users.get(owner), total = u ? u.following : 0;
-    const st = autoStatus("follows", owner, n, total);
-    const text = st && auto.running ? st : (n ? `📋 已统计 ${n.toLocaleString()}${total ? ` / ${total.toLocaleString()}` : ""} 位关注的人` : "📋 往下滚动关注列表,边看边统计") + (st ? " · " + st : "");
-    const anchor = stickyAnchor(tabs);
-    let bar = old;
-    if (!bar || bar.dataset.o !== owner || bar.previousElementSibling !== anchor) {
-      if (bar) bar.remove();
-      bar = document.createElement("div");
-      bar.className = "fl-fol-bar"; bar.dataset.o = owner;
-      const t = document.createElement("span");
-      const g = document.createElement("span"); g.className = "fl-bar-btns";
-      const ab = document.createElement("button"); ab.type = "button"; ab.className = "fl-auto-btn";
-      const b = document.createElement("button"); b.type = "button"; b.textContent = "关注分析";
-      b.addEventListener("click", (e) => { e.preventDefault(); e.stopPropagation(); openFollows(owner); });
-      g.append(ab, b);
-      bar.append(t, g);
-      wireAutoBtn(bar, "follows", owner);
-      anchor.insertAdjacentElement("afterend", bar);
-    }
-    const t = bar.firstElementChild;
-    if (t.textContent !== text) t.textContent = text;
-    const ab = bar.querySelector(".fl-auto-btn"), lab = autoBtnLabel("follows", owner);
-    if (ab.textContent !== lab) ab.textContent = lab;
-    maybeAutoStart("follows", owner, settings.followsAuto);
-  }
-
   const csvCell = (v) => {
     let s = String(v);
     if (/^[=+\-@\t\r]/.test(s) && !/^-?\d+(\.\d+)?$/.test(s)) s = "'" + s;   // 推文开头是 = + - @ 时,Excel 会当公式执行;加个单引号让它只是文字
@@ -1371,6 +1009,8 @@
     a.href = URL.createObjectURL(new Blob(["﻿" + lines.join("\n")], { type: "text/csv" }));
     a.download = name; document.body.append(a); a.click(); a.remove();
   }
+  document.addEventListener("keydown", (e) => { if (e.key === "Escape" && document.getElementById("fl-fans-modal")) closeFans(); });
+  function closeFans() { const m = document.getElementById("fl-fans-modal"); if (m) m.remove(); }
   function modalShell(title) {
     closeFans();
     const modal = document.createElement("div"); modal.id = "fl-fans-modal";
@@ -1381,36 +1021,6 @@
     modal.addEventListener("click", (e) => { if (e.target === modal) closeFans(); });
     document.documentElement.append(modal);
     return { box, h };
-  }
-
-  function openFollows(owner) {
-    const rec = follows.get(owner), rows = rec ? [...rec.rows.entries()] : [];
-    const now = Date.now(), total = (users.get(owner) || {}).following || 0;
-    const { box, h } = modalShell(`<b>@${esc(owner)}</b> 的关注分析`);
-    const sum = P.followsSummary(rows.map(([, r]) => r), now);
-    box.append(h("div", "fl-fans-cov", sum.n ? `已统计 <b>${sum.n.toLocaleString()}</b>${total ? ` / ${total.toLocaleString()} 位关注的人` : " 位"}。只统计你已经在列表里滚动加载过的。"没关注你"指的是这些人里目前没有关注你的(以你当前登录的账号为准)。` : "还没有数据。回到\"正在关注\"列表往下滚动,粉丝透镜会边看边统计。"));
-    if (!sum.n) { const foot = h("div", "fl-fans-foot"); const b = h("button", "ghost", "关闭"); b.type = "button"; b.addEventListener("click", closeFans); foot.append(b); box.append(foot); return; }
-    let filter = "all", sort = "fol";
-    const chipsEl = h("div", "fl-fol-chips"), listEl = h("div", "fl-fol-list"), bar = h("div", "fl-fol-sort");
-    const sel = h("select"); for (const k in P.FOLLOW_SORTS) { const o = h("option", "", P.FOLLOW_SORTS[k].name); o.value = k; sel.append(o); }
-    sel.addEventListener("change", () => { sort = sel.value; paint(); });
-    bar.append(h("span", "", "排序"), sel);
-    const cur = () => rows.filter(([, r]) => P.FOLLOW_FILTERS[filter].fn(r, now)).sort(P.FOLLOW_SORTS[sort].cmp);
-    const paint = () => {
-      chipsEl.innerHTML = "";
-      for (const k in P.FOLLOW_FILTERS) { const b = h("button", k === filter ? "on" : "", `${P.FOLLOW_FILTERS[k].name}<em>${sum[k]}</em>`); b.type = "button"; b.addEventListener("click", () => { filter = k; paint(); }); chipsEl.append(b); }
-      const list = cur(), show = list.slice(0, 100);
-      listEl.innerHTML = `<div class="fl-fans-lh">${esc(P.FOLLOW_FILTERS[filter].name)} · 共 ${list.length.toLocaleString()} 位${list.length > 100 ? ",显示前 100 位" : ""}</div>` +
-        show.map(([hd, r]) => `<a href="https://x.com/${esc(hd)}" target="_blank" rel="noreferrer"><b>@${esc(hd)}</b><span>${P.fmt(r[0])} 粉</span><i>比 ${P.fmtRatio(r[0] / Math.max(1, r[1]))}</i><em class="${r[4] ? "ok" : "no"}">${r[4] ? "互关" : "没关注你"}</em></a>`).join("");
-    };
-    box.append(chipsEl, bar, listEl);
-    paint();
-    const foot = h("div", "fl-fans-foot");
-    const mk = (txt, fn, cls) => { const b = h("button", cls || "", txt); b.type = "button"; b.addEventListener("click", fn); return b; };
-    foot.append(mk("导出当前筛选 CSV", () => downloadCsv(`follows-${owner}.csv`, ["handle,粉丝数,关注数,注册时间,是否关注你", ...cur().map(([hd, r]) => [hd, r[0], r[1], r[2] ? new Date(r[2]).toISOString().slice(0, 10) : "", r[4] ? "是" : "否"].map(csvCell).join(","))])));
-    foot.append(mk("清除这个账号的统计", () => { follows.delete(owner); dbCall({ type: "db-list-del", store: "follows", owner }); followsDirty = true; flushSaveNow(); closeFans(); scheduleRender(); }, "ghost"));
-    foot.append(mk("关闭", closeFans, "ghost"));
-    box.append(foot);
   }
 
   // ---------- 推文复盘:这个账号你刷到过的推文,哪几条最好、什么时段发得最好 ----------
@@ -1432,31 +1042,6 @@
     b.addEventListener("mouseenter", () => placeTip(b, '<div class="fl-tip-h">📈 推文复盘</div><div class="fl-tip-n">你刷到过的这个账号的推文:哪几条最好、什么时段发得最好</div>'));
     b.addEventListener("mouseleave", hideTip);
     if (card) card.insertAdjacentElement("afterend", b); else row.insertBefore(b, row.firstElementChild);
-    if (act) { alignCardBtn(b, act); setTimeout(() => alignCardBtn(b, act), 800); setTimeout(() => alignCardBtn(b, act), 2500); }
-  }
-
-  // 主页上的第三个小图标「粉丝构成」:点一下跳到他的粉丝页,自动加载并在结束时弹出面板
-  const FANS_ICON = '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="9" cy="8" r="3"/><path d="M3.5 19c.6-3 2.7-4.6 5.5-4.6s4.9 1.6 5.5 4.6"/><path d="M16 5.2a3 3 0 0 1 0 5.6M18.5 14.6c1.4.7 2.2 2 2.5 4.4"/></svg>';
-  function ensureFansBtn() {
-    const old = document.querySelector(".fl-fansbtn");
-    const handle = settings.fansBtn ? profileHandle() : null;
-    const anchor = handle && (document.querySelector(".fl-rev-btn") || document.querySelector(".fl-card-btn.in-row"));
-    if (!handle || !users.has(handle) || !anchor) { if (old) old.remove(); return; }
-    if (old && old.dataset.h === handle && old.isConnected && old.previousElementSibling === anchor) return;
-    if (old) old.remove();
-    const b = document.createElement("button");
-    b.type = "button"; b.className = "fl-fansbtn in-row"; b.dataset.h = handle; b.setAttribute("aria-label", "粉丝构成");
-    b.innerHTML = FANS_ICON;
-    b.addEventListener("click", (e) => {
-      e.preventDefault(); e.stopPropagation(); hideTip();
-      autoPending = { owner: handle, kind: "fans", openPanel: true, at: Date.now() };
-      const link = document.querySelector(`a[href="/${handle}/followers" i], a[href="/${handle}/verified_followers" i]`);
-      if (link) link.click(); else location.assign(`/${handle}/followers`);
-    });
-    b.addEventListener("mouseenter", () => placeTip(b, '<div class="fl-tip-h">👥 粉丝构成</div><div class="fl-tip-n">自动加载他的粉丝列表,统计 ≥3000、≥1 万粉丝各有多少(需要一分钟左右,期间页面会锁定)</div>'));
-    b.addEventListener("mouseleave", hideTip);
-    anchor.insertAdjacentElement("afterend", b);
-    const act = XD.profileAct();
     if (act) { alignCardBtn(b, act); setTimeout(() => alignCardBtn(b, act), 800); setTimeout(() => alignCardBtn(b, act), 2500); }
   }
 
@@ -1634,7 +1219,7 @@
     document.querySelectorAll(".fl-badge").forEach((b) => b.remove());
     document.querySelectorAll(".fl-dim").forEach((c) => c.classList.remove("fl-dim"));
     document.querySelectorAll(".fl-vip, .fl-dimreply").forEach((c) => c.classList.remove("fl-vip", "fl-dimreply"));
-    document.querySelectorAll(".fl-fans-bar, .fl-fol-bar, .fl-rev-btn, .fl-fansbtn, .fl-notif-row").forEach((n) => n.remove()); closeFans();
+    document.querySelectorAll(".fl-rev-btn, .fl-notif-row").forEach((n) => n.remove()); closeFans();
     document.querySelectorAll(".fl-notif-vip").forEach((c) => c.classList.remove("fl-notif-vip"));
   }
 
@@ -1682,9 +1267,6 @@
     markNotifs();
     ensureCardBtn();
     ensureReviewBtn();
-    ensureFansBtn();
-    ensureFansBar();
-    ensureFollowsBar();
     updateHud();
     perf.renderMs += performance.now() - t0;
   }
@@ -1698,7 +1280,7 @@
   // 只关心推文和用户行的变化。我们自己插入的东西、页面上无关区域的变动(计时器、悬停、视频进度……)一律忽略。
   const REL = 'article, li, h1, [data-testid="cellInnerDiv"], [data-testid="UserCell"], [data-testid="UserName"]';
   function isOurs(n) { return n.nodeType === 1 && (n.id === "fl-tip" || n.id === "fl-hud" || n.id === "fl-card-modal" || (typeof n.className === "string" && n.className.includes("fl-"))); }
-  const OURS_SEL = ".fl-badge, .fl-notif-row, .fl-fans-bar, .fl-fol-bar, .fl-rev-btn, .fl-fansbtn, #fl-auto-overlay, #fl-fans-modal, .fl-flow, .fl-ring, .fl-ring-badge, .fl-line, .fl-avx, .fl-card-btn, #fl-card-modal, #fl-tip, #fl-hud";   // 明确的类名选择器,比 [class*="fl-"] 快得多
+  const OURS_SEL = ".fl-badge, .fl-notif-row, .fl-rev-btn, #fl-fans-modal, .fl-flow, .fl-ring, .fl-ring-badge, .fl-line, .fl-avx, .fl-card-btn, #fl-card-modal, #fl-tip, #fl-hud";   // 明确的类名选择器,比 [class*="fl-"] 快得多
   new MutationObserver((muts) => {
     const t0 = performance.now();
     try { onMutations(muts); } finally { perf.mutMs += performance.now() - t0; perf.mutCalls++; }
