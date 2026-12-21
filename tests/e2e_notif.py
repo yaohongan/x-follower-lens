@@ -7,7 +7,10 @@ EXE=os.environ.get("CHROMIUM","/Users/yaohongan/Library/Caches/ms-playwright/chr
 eid="".join(chr(ord("a")+int(c,16)) for c in hashlib.sha256(EXT.encode()).hexdigest()[:32])
 def user(h,f,g=100):
     return {"__typename":"User","rest_id":h,"core":{"screen_name":h,"name":h,"created_at":"Mon Jan 01 00:00:00 +0000 2016"},"relationship_counts":{"followers":f,"following":g},"relationship_perspectives":{"followed_by":True,"following":False}}
-def notif(i,icon,users): return {"content":{"itemContent":{"__typename":"TimelineNotification","id":str(i),"notification_icon":icon,"template":{"from_users":[{"user_results":{"result":u}} for u in users]}}}}
+def notif(i,icon,users):
+    # 偶数号用改版后的格式(图标叫 icon、用户在 id_results);奇数号用旧格式,两种都要认
+    if i%2==0: return {"content":{"itemContent":{"__typename":"TimelineNotification","id":str(i),"icon":icon,"template":{"from_users":[{"id_results":{"result":u}} for u in users]}}}}
+    return {"content":{"itemContent":{"__typename":"TimelineNotification","id":str(i),"notification_icon":icon,"template":{"from_users":[{"user_results":{"result":u}} for u in users]}}}}
 big=user("bigguy",52000,300); mid=user("midguy",3300,200); small=user("smallguy",80,60); liker=user("likerguy",70000,100); extra=[user(f"x{i}",100+i) for i in range(4)]
 entries=[notif(1,"person_icon",[big]),                       # 大号关注了你
          notif(2,"person_icon",[mid,small]),                 # 两位普通粉丝

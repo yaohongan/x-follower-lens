@@ -482,9 +482,9 @@
     while (stack.length) {
       const o = stack.pop();
       if (!o || typeof o !== "object") continue;
-      if (o.notification_icon === "person_icon" && o.template && Array.isArray(o.template.from_users)) {
+      if ((o.notification_icon === "person_icon" || o.icon === "person_icon") && o.template && Array.isArray(o.template.from_users)) {   // 改版后字段叫 icon,用户在 id_results 里
         for (const fu of o.template.from_users) {
-          const r = fu && fu.user_results && fu.user_results.result;
+          const r = fu && ((fu.user_results && fu.user_results.result) || (fu.id_results && fu.id_results.result));
           const h = r && ((r.core && r.core.screen_name) || (r.legacy && r.legacy.screen_name));
           if (h) newFollowers.add(String(h).toLowerCase());
         }

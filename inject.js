@@ -12,7 +12,9 @@
   const wanted = (url) => isGraphql(url) && WANT.test(url);
 
   // 接口名(URL 里 /graphql/<哈希>/<接口名>)一起传过去:内容脚本靠它认出"粉丝列表"这种响应
-  const opOf = (url) => { const m = /\/graphql\/[^/]+\/([A-Za-z0-9_]+)/.exec(url); return m ? m[1] : ""; };
+  // 接口名统一成旧写法:2026-12 起 X 有些接口改成了首字母小写 + Query 后缀(followersQuery),内容脚本按旧名认
+  const CANON = { blueverifiedfollowers: "BlueVerifiedFollowers", followers: "Followers", following: "Following", notificationstimeline: "NotificationsTimeline", createtweet: "CreateTweet" };
+  const opOf = (url) => { const m = /\/graphql\/[^/]+\/([A-Za-z0-9_]+)/.exec(url); if (!m) return ""; return CANON[m[1].replace(/Query$/, "").toLowerCase()] || m[1]; };
   const emit = (text, url) => {
     // 你自己发出的回复(CreateTweet)不一定带粉丝数,也要转给内容脚本:回复复盘要用
     if (relevant(text) || opOf(url) === "CreateTweet") window.postMessage({ source: SOURCE, body: text, op: opOf(url) }, "*");
@@ -20,7 +22,7 @@
 
   // 列表接口(粉丝 / 认证粉丝 / 正在关注)的限流信息:X 每 15 分钟只给 50 次。内容脚本靠它知道还剩几次、什么时候恢复,不会把额度烧光。
   // 只传四个数字(上限、剩余、恢复时间、状态码)
-  const isListOp = (url) => /\/graphql\/[^/]+\/(?:BlueVerifiedFollowers|Followers|Following)(?:\?|$)/.test(url);
+  const isListOp = (url) => /\/graphql\/[^/]+\/(?:BlueVerifiedFollowers|Followers|Following)(?:Query)?(?:\?|$)/i.test(url);
   const emitRl = (url, status, hdr) => {
     try {
       const rem = hdr("x-rate-limit-remaining");
