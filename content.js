@@ -399,7 +399,7 @@
   // 通知接口里每条通知带 notification_icon:person_icon = 有人关注了你(heart_icon 是点赞,retweet_icon 是转发)。
   // 这里只记"关注了你的人"的用户名;粉丝数、标签用已有的用户数据(同一个接口响应里本来就带着)
   const newFollowers = new Set();
-  const PERSON_SIG = "M17.863 13.44";   // 通知里"关注"图标(小人)的路径开头
+  const PERSON_SIGS = ["M17.863 13.44", "M12 13a8 8 0 0 1"];   // 通知里"关注"图标(小人)的路径开头(旧版、2026-12 改版后各一种)
   function captureNotifs(json) {
     const stack = [json];
     while (stack.length) {
@@ -422,11 +422,11 @@
     const nodes = XD.notificationArticles();
     // 同一个人先关注了你、又点了赞,那条点赞通知里也有他:用通知左边的图标区分(关注 = 小人图标,不依赖界面语言)。
     // X 哪天换了图标,页面上一个"小人图标"都找不到时,退回只按用户名匹配
-    const sigOf = (a) => { const p = a.querySelector("svg path"); const d = p && p.getAttribute("d"); return d ? d.slice(0, PERSON_SIG.length) : ""; };
-    const anyPerson = nodes.some((a) => sigOf(a) === PERSON_SIG);
+    const sigOf = (a) => { const p = a.querySelector("svg path"); const d = p && p.getAttribute("d"); return d && PERSON_SIGS.some((x) => d.startsWith(x)) ? "P" : ""; };
+    const anyPerson = nodes.some((a) => sigOf(a) === "P");
     for (const a of nodes) {
       let matched = [];
-      if (on && newFollowers.size && (sigOf(a) === PERSON_SIG || !anyPerson)) {
+      if (on && newFollowers.size && (sigOf(a) === "P" || !anyPerson)) {
         const seen = new Set();
         for (const l of a.querySelectorAll('a[href^="/"]')) {
           const m = l.getAttribute("href").match(/^\/([A-Za-z0-9_]{1,15})$/);
