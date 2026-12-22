@@ -41,7 +41,7 @@ X 不直接显示别人的粉丝数,也看不出一条推文到底火没火。�
 【隐私】
 • 不收集、不上传、不出售任何数据,没有统计和广告代码
 • 只读取 X 网页自己已经收到的数据,不主动发出数据请求;唯一的例外:你点"生成账号名片"时会读取该账号的头像图片(来自 X 自己的图片服务器),只用于在本地画图
-• 设置、粉丝数历史,只保存在你浏览器本地,可随时在设置面板或统计面板里清除
+• 设置、粉丝数历史,只保存在你浏览器本地,可随时在设置面板里清除
 • 开源:https://github.com/yaohongan/x-follower-lens
 
 【说明】
@@ -63,10 +63,7 @@ FEATURES
 • Income estimate: a range (with a confidence level) for this period's reward from your verified impressions, the impressions needed to reach the minimum payout, and calibration against your actual payouts; X publishes no per-impression rate, so actual payouts always win
 • Reward status that follows your state: progress before you qualify, then your payout cycle (next payout date, day of the period, verified impressions so far, payout history) once enabled, with a warning when a period is on track to fall below the minimum payout
 • Reply review: how many views your own replies got (local only)
-• New-follower highlights: on the Notifications page, each new follower shows follower count and tags; big accounts are highlighted (reads notification data already on the page)
-• Following-list analysis: filter/sort the accounts you follow by "does not follow you", "suspected follow-for-follow", "new account"... and export CSV (only what you scrolled into view; stored locally)
 • Post review: on a profile, see which of the posts you have seen did best and which time of day works best (uses page data only)
-• Follower composition: count how many followers have 3k+, 10k+, 30k+ followers (and verified followers separately); export CSV; by default it only counts what you scroll through yourself; click "Auto load all" (or the profile icon) to auto-scroll the list so the page loads everything, behind a lock overlay with a Cancel button, paced by X's own rate-limit headers, then only incremental updates (can be turned off; stored locally)
 • Account card: one click on a profile creates an image with the avatar, profile link and a "follower quality index"; three styles; download or copy it
 • Follower count badge in the timeline, following lists and follower lists
 • Quality tags: mutual / follows you / big account / high engagement / low activity / suspected follow-for-follow / new / veteran
@@ -77,8 +74,8 @@ FEATURES
 
 PRIVACY
 • Collects, uploads and sells nothing. No analytics, ads or trackers.
-• Reads only data the X web page has already received and makes no data requests of its own (the follower-list "auto load" merely scrolls the page; the page itself loads the list). The one exception: when you click "create account card", it loads that account's avatar image (from X's own image server) just to draw the card locally.
-• Settings, follower history and the follower/following list statistics (only what you scrolled into view) stay in your browser and can be cleared at any time.
+• Reads only data the X web page has already received and makes no data requests of its own. The one exception: when you click "create account card", it loads that account's avatar image (from X's own image server) just to draw the card locally.
+• Settings, follower history stay in your browser and can be cleared at any time.
 • Open source: https://github.com/yaohongan/x-follower-lens
 
 Velocity, tags and the quality index are estimates from public numbers, for reference only. This is an unofficial personal project, not affiliated with X Corp.
@@ -106,7 +103,7 @@ Velocity, tags and the quality index are estimates from public numbers, for refe
 | storage | 保存用户的设置(各开关、徽标位置),以及用户本地的粉丝数历史记录(用于显示"近 7 天变化"),以及刷到过的账号的几个公开数字(粉丝数、关注数、注册时间,用于刷新页面后仍显示徽标)。数据只保存在本地,不上传,用户可在面板里清除或导出。 |
 | 主机权限(内容脚本匹配 x.com、twitter.com、pro.x.com;含"生成账号名片"时读取头像图片) | 扩展只在 x.com、twitter.com 和 pro.x.com(X Pro)运行。它读取 X 网页自己已经收到的数据(用户名、粉丝数、关注数、互动数、浏览量、发布时间、账号状态标记),并在页面上显示粉丝数徽标、推文流速标、头像光环和账号名片。不读取任何其它网站。 |
 
-| alarms(闹钟,后台定时) | 仅在用户于设置中主动打开「每天自动更新」(默认关闭)后使用:代用户在后台打开并在读完数据后关闭 X 的「原创内容奖励」页和「账号分析」页,每天最多 4 次。扩展本身不发请求,不读取登录凭据。 |
+| alarms(闹钟,后台定时) | 用于「每天自动更新」(默认开启,可在设置里关闭):代用户在后台打开并在读完数据后关闭 X 的「原创内容奖励」页和「账号分析」页,每天最多 4 次。扩展本身不发请求,不读取登录凭据。 |
 
 > 本扩展没有声明 `host_permissions`、`tabs`、`webRequest` 等权限,所以不需要为它们写理由。
 

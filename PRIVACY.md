@@ -1,6 +1,6 @@
 # 隐私政策 / Privacy Policy
 
-**粉丝透镜 Follower Lens** · 最后更新:2026-11-12
+**粉丝透镜 Follower Lens** · 最后更新:2026-12-22
 
 ## 中文
 
@@ -29,14 +29,14 @@
 ### 它不会做什么
 - 不向任何服务器发送数据,不含任何统计、广告或跟踪代码。
 - 不主动向 X 或其它网站发起数据请求,只读取页面本来就在收发的数据。**唯一的例外**:你点击个人主页上的「生成账号名片」时,会读取该账号的头像图片(来自 X 自己的图片服务器,和页面上显示的是同一张),只用于在你的浏览器里画这张图,不上传任何东西。名片的下载和复制都在本地完成。
-- 如果你在设置里打开了「每天自动更新」(默认关闭),扩展会在你每天第一次打开 X 之后,在后台打开「原创内容奖励」页和「账号分析」页(不抢焦点),等 X 页面自己加载完、读到数据后自动关闭,每天最多 4 次。这两个页面和你自己打开的一模一样,请求都是 X 页面自己发的;扩展本身不发请求,也不读取、不使用你的登录凭据。
+- 「每天自动更新」默认开启(可在设置里关闭):扩展会在你每天第一次打开 X 之后,在后台打开「原创内容奖励」页和「账号分析」页(不抢焦点),等 X 页面自己加载完、读到数据后自动关闭,每天最多 4 次。这两个页面和你自己打开的一模一样,请求都是 X 页面自己发的;扩展本身不发请求,也不读取、不使用你的登录凭据。
 - 不读取你的密码、私信、Cookie 或登录凭据。
 - 不使用远程托管的代码,所有代码都在安装包里。
 
 ### 权限说明
 - `storage`:保存上述设置和历史记录。
 - 在 `x.com` / `twitter.com` 运行的内容脚本:读取页面数据并显示徽标。
-- 后台脚本(service worker):只在你打开了「每天自动更新」时,代为打开和关闭上述两个 X 页面。不使用 `tabs` 等额外权限。
+- 后台脚本(service worker):「每天自动更新」开启时,代为打开和关闭上述两个 X 页面。不使用 `tabs` 等额外权限。
 
 ### 联系方式
 问题或建议请到 GitHub 提 issue:https://github.com/yaohongan/x-follower-lens/issues
@@ -49,10 +49,10 @@
 
 **What it reads.** It runs only on `x.com`, `twitter.com` and `pro.x.com` (X Pro). It reads data that the X web page has *already received* (usernames, follower/following counts, account creation date, tweet engagement counts, and your follow relationship with each account) to render badges and hover cards on the page.
 
-**What it stores.** The following is saved in your browser's local storage (`chrome.storage.local`) and never leaves your device: (1) your settings; (2) a follower-count history for accounts you have browsed (username, follower count, timestamp; capped at 3,000 accounts and 40 data points each) used to show 7-day changes; (3) when you open an account's "Followers" list, a compact record of the followers you have scrolled into view (username, follower count, following count, join date; no bio, avatar or posts; capped at 3 accounts and 20,000 rows each) used for the follower-composition panel; (4) likewise for a "Following" list (username, follower/following counts, join date, whether that account follows you; capped at 3 accounts and 10,000 rows each) used for filtering and sorting. You can clear these or export them as CSV from the panels; exports stay on your computer. The "post review" panel uses only tweet data already on the page and keeps it in page memory only (nothing is written to storage). You can delete it anytime with "Clear history" in the extension popup, or turn history tracking off.
+**What it stores.** Everything below stays in your browser (`chrome.storage.local` and the extension's own IndexedDB) and never leaves your device: your settings; public numbers of accounts you have seen (up to 2,000, so badges survive a reload); follower-count history (up to 3,000 accounts, 40 points each); your reward progress, daily impressions, payout history and the rate you enter; your reply review (60 days). You can clear the history in the popup; uninstalling removes everything.
 
-**What it does not do.** It sends no data to any server and contains no analytics, ads, or trackers. It does not make its own network requests; it only reads data the page is already sending and receiving. (The follower/following list "auto load" only scrolls the page for you so that the X page itself loads the list, exactly as if you scrolled by hand, behind a lock overlay with a Cancel button; it can be turned off. It reads only the numeric rate-limit headers (requests remaining) of the list responses to avoid exhausting the limit, never tokens or cookies.) It does not read passwords, direct messages, cookies, or credentials. It uses no remotely hosted code.
+**What it does not do.** It sends no data to any server and contains no analytics, ads, or trackers. It reads data the page already receives and makes no data requests of its own, with two exceptions: creating an account card loads that account's avatar image from X, and the daily auto-update (on by default, can be turned off) opens your X rewards and analytics pages in the background and closes them when read. It does not read passwords, direct messages, cookies, or credentials. It uses no remotely hosted code.
 
-**Permissions.** `storage` (settings and history) and content scripts on `x.com` / `twitter.com`.
+**Permissions.** `storage` (settings and history), `alarms` (the daily auto-update) and content scripts on `x.com` / `twitter.com` / `pro.x.com`.
 
 **Contact.** Open an issue at https://github.com/yaohongan/x-follower-lens/issues
