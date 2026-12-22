@@ -348,6 +348,8 @@
     if (op === "CreateTweet") noteMyTweet(json);
     if (op === "NotificationsTimeline") captureNotifs(json);
     for (const u of us) {
+      const prev = users.get(u.handle);
+      if (prev && !u.createdAt && prev.createdAt) u.createdAt = prev.createdAt;   // 时间线里的用户数据不带注册时间,别把个人主页上拿到的覆盖掉
       users.set(u.handle, u);
       recordHistory(u, now);
     }

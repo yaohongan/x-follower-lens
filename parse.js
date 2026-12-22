@@ -75,7 +75,7 @@
       followers: num(followers),
       following: num(following),
       tweets: tc.tweets ?? legacy.statuses_count ?? null,
-      createdAt: core.created_at || legacy.created_at || null,
+      createdAt: core.created_at || legacy.created_at || (core.created_at_ms > 0 ? new Date(Number(core.created_at_ms)).toISOString() : null),   // 改版后叫 created_at_ms(毫秒),而且只在个人主页的数据里有
       avatar: (u.avatar && u.avatar.image_url) || legacy.profile_image_url_https || u.profile_image_url_https || "",
       followedBy: rp.followed_by === true,   // 对方关注了我
       iFollow: rp.following === true,        // 我关注了对方
