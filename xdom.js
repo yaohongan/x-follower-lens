@@ -112,6 +112,24 @@
     return big ? big.closest("a") : null;
   }
 
+  // 操作栏(回复 / 转帖 / 点赞 / 书签 / 分享)。旧版里面有 /analytics 链接(= X 自己显示阅读量,native);新版没有阅读量了,
+  // 按「横向 flex、≥3 个按钮、不高」认。视频播放器的控制条也是 role=group,但按钮少、也不是这个高度
+  function actionBar(article) {
+    for (const g of article.querySelectorAll('[role="group"]')) {
+      if (g.querySelector('a[href$="/analytics"]')) return { el: g, native: true };
+      if (g.querySelectorAll("button").length < 3) continue;
+      const cs = getComputedStyle(g);
+      if (cs.display === "flex" && cs.flexDirection === "row" && g.getBoundingClientRect().height <= 60) return { el: g, native: false };
+    }
+    return null;
+  }
+  // 发布时间链接所在的那一格(阅读量放头部时挨着它)
+  function timeSlot(article) {
+    const un = userName(article);
+    const a = un && un.querySelector('a[href*="/status/"]');
+    return a ? a.closest("span") || a.parentElement : null;
+  }
+
   // ---- 列表里的用户行(关注者 / 正在关注 / 侧栏推荐)----
   // 旧版 [data-testid=UserCell];新版 = main / aside 里的 li,里面有头像图和指向用户的链接
   function userCells() {
@@ -173,5 +191,5 @@
     return h1.parentElement;
   }
 
-  root.FollowerLensDom = { PROFILE_RE, RESERVED, handleLink, handleOf, cellHandle, primaryColumn, sidebarColumn, inSidebar, meHandle, isTweet, tweets, userName, ownStatusId, avatarOf, avatarFor, userCells, cellAnchor, notificationArticles, bigAvatarLink, profileAct, profileName };
+  root.FollowerLensDom = { PROFILE_RE, RESERVED, handleLink, handleOf, cellHandle, primaryColumn, sidebarColumn, inSidebar, meHandle, isTweet, tweets, userName, actionBar, timeSlot, ownStatusId, avatarOf, avatarFor, userCells, cellAnchor, notificationArticles, bigAvatarLink, profileAct, profileName };
 })(typeof window !== "undefined" ? window : globalThis);

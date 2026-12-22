@@ -978,6 +978,35 @@
   }
 
 
+  // ---------- 阅读量:X 改版后时间线上不再显示,把接口里本来就有的数字补回来 ----------
+  const EYE = '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg>';
+  function decorateViews(article) {
+    const old = article.querySelector(".fl-views");
+    const pos = settings.viewsPos;
+    const id = tweetIdOf(article);
+    const info = id && tweetInfo.get(id);
+    const m = location.pathname.match(/\/status\/(\d+)/);
+    // 详情页上 X 自己还显示阅读量,不重复;没数(刚发出)的也不画
+    const want = settings.enabled && (pos === "bar" || pos === "header") && info && info.views >= 1 && !(m && m[1] === id);
+    let host = null, ref = null;
+    if (want) {
+      if (pos === "bar") { const bar = XD.actionBar(article); if (bar && !bar.native) { host = bar.el; ref = host.lastElementChild; } }
+      else { const slot = XD.timeSlot(article); if (slot && slot.parentElement) { host = slot.parentElement; ref = slot.nextSibling; } }
+    }
+    if (!host) { if (old) old.remove(); return; }
+    const text = P.fmt(info.views);
+    const sig = pos + "|" + text;
+    if (old && old.isConnected && old.dataset.flSig === sig && old.parentElement === host) return;
+    if (old) old.remove();
+    const el = document.createElement("span");
+    el.className = "fl-views " + pos;
+    el.dataset.flSig = sig;
+    el.title = "阅读量 " + Number(info.views).toLocaleString();
+    el.innerHTML = EYE + "<i></i>";
+    el.lastChild.textContent = text;
+    host.insertBefore(el, ref && ref.parentNode === host ? ref : null);
+  }
+
   // ---------- 评论区:大 V 的回复高亮,低质量账号的回复可选淡化 ----------
   function markReplies(arts) {
     const m = location.pathname.match(/^\/[A-Za-z0-9_]{1,15}\/status\/(\d+)/);
@@ -1214,7 +1243,7 @@
     document.querySelectorAll(".fl-card-btn").forEach((n) => n.remove()); closeCard();
     document.querySelectorAll(".fl-ring, .fl-ring-badge, .fl-avx").forEach((r) => r.remove());
     document.documentElement.classList.remove("fl-hide-foreign");
-    document.querySelectorAll(".fl-flow").forEach((f) => f.remove());
+    document.querySelectorAll(".fl-flow, .fl-views").forEach((f) => f.remove());
     document.querySelectorAll(".fl-line").forEach((l) => l.remove());
     document.querySelectorAll(".fl-badge").forEach((b) => b.remove());
     document.querySelectorAll(".fl-dim").forEach((c) => c.classList.remove("fl-dim"));
@@ -1261,6 +1290,7 @@
     arts.forEach(decorateFlow);
     for (const a of arts) { const un = XD.userName(a); if (un) decorateTweet(un); }
     arts.forEach(decorateAvatar);
+    arts.forEach(decorateViews);
     arts.forEach(decorateRadar);
     XD.userCells().forEach((cell) => decorateCell(cell, XD.cellAnchor(cell)));
     markReplies(arts);
@@ -1280,7 +1310,7 @@
   // 只关心推文和用户行的变化。我们自己插入的东西、页面上无关区域的变动(计时器、悬停、视频进度……)一律忽略。
   const REL = 'article, li, h1, [data-testid="cellInnerDiv"], [data-testid="UserCell"], [data-testid="UserName"]';
   function isOurs(n) { return n.nodeType === 1 && (n.id === "fl-tip" || n.id === "fl-hud" || n.id === "fl-card-modal" || (typeof n.className === "string" && n.className.includes("fl-"))); }
-  const OURS_SEL = ".fl-badge, .fl-notif-row, .fl-rev-btn, #fl-fans-modal, .fl-flow, .fl-ring, .fl-ring-badge, .fl-line, .fl-avx, .fl-card-btn, #fl-card-modal, #fl-tip, #fl-hud";   // 明确的类名选择器,比 [class*="fl-"] 快得多
+  const OURS_SEL = ".fl-badge, .fl-notif-row, .fl-views, .fl-rev-btn, #fl-fans-modal, .fl-flow, .fl-ring, .fl-ring-badge, .fl-line, .fl-avx, .fl-card-btn, #fl-card-modal, #fl-tip, #fl-hud";   // 明确的类名选择器,比 [class*="fl-"] 快得多
   new MutationObserver((muts) => {
     const t0 = performance.now();
     try { onMutations(muts); } finally { perf.mutMs += performance.now() - t0; perf.mutCalls++; }

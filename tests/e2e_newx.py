@@ -22,7 +22,7 @@ def art(h,tid):
       f'<div style="display:flex;flex-direction:row;margin-left:8px"><span><a href="/{h}">{h}</a></span><span><a href="/{h}"><span dir="ltr">@{h}</span></a></span></div></div>'
       f'<span style="margin-left:6px"><a href="/{h}/status/{tid}">1小时</a></span></div>'
       f'<div style="width:32px"><button aria-label="更多">…</button></div></div>'
-      f'<div dir="auto">tweet text</div><div role="group" aria-label="1 条回复"><button>r</button><button>t</button><button>l</button></div></div></article>')
+      f'<div dir="auto">tweet text</div><div role="group" aria-label="1 条回复" style="display:flex;flex-direction:row;justify-content:space-between;width:534px;height:20px"><div style="width:142px"><button>r</button></div><div style="width:142px"><button>t</button></div><div style="width:142px"><button>l</button></div><div style="width:108px"><button>g</button><button>b</button><button>s</button></div></div></div></article>')
 def li(h): return (f'<li><div role="link"><a href="/{h}"></a><div><div><a href="/{h}"><div><img src="{AV}" width=40 height=40></div></a>'
       f'<div><div><div><span><a href="/{h}"><div dir="auto">{h}</div></a></span><span><a href="/{h}"><span dir="ltr">@{h}</span></a></span></div><button>关注</button></div></div></div></div></div></li>')
 HTML=('<!doctype html><html><body style="margin:20px;font-family:sans-serif"><nav aria-label="主要"><a href="/home">h</a><a aria-label="个人资料" href="/meme">me</a></nav>'
@@ -51,6 +51,17 @@ with sync_playwright() as p:
     check("第二条推文也出徽标",s[1]["badge"],s[1])
     check("推文流速标出现(没有 <time>、没有 analytics 链接也能放)",s[0]["flow"],s[0])
     check("头像光环出现",s[0]["ring"],s[0])
+    v=pg.evaluate("[...document.querySelectorAll('article')].map(a=>{const e=a.querySelector('.fl-views'),g=a.querySelector('[role=group]');return e?{text:e.innerText.trim(),inGroup:e.parentElement===g,beforeLast:e.nextElementSibling===g.lastElementChild,n:a.querySelectorAll('.fl-views').length}:null})")
+    print(v)
+    check("阅读量默认放进操作栏(倒数第二格,Grok/书签/分享那一格前面),只放一个",v[0] and v[0]["inGroup"] and v[0]["beforeLast"] and v[0]["n"]==1,v)
+    check("阅读量文字:10 万次显示成「10万」;300 次显示「300」",v[0]["text"]=="10万" and v[1]["text"]=="300",[x and x["text"] for x in v])
+    eid="".join(chr(ord("a")+int(c,16)) for c in hashlib.sha256(EXT.encode()).hexdigest()[:32])
+    pop=ctx.new_page(); pop.goto(f"chrome-extension://{eid}/popup.html?all=1"); pop.wait_for_timeout(600)
+    pop.click('input[data-key=viewsPos][value=header] + span'); pop.wait_for_timeout(300); pg.bring_to_front(); pg.wait_for_timeout(1500)
+    h=pg.evaluate("(()=>{const a=document.querySelector('article'),e=a.querySelector('.fl-views');const t=a.querySelector('a[href*=\"/status/\"]');return e?{inGroup:!!e.closest('[role=group]'),afterTime:e.previousElementSibling===t.closest('span'),n:a.querySelectorAll('.fl-views').length}:null})()")
+    check("改成「头部时间旁」:阅读量跟在发布时间后面,操作栏里的没了",h and h["afterTime"] and not h["inGroup"] and h["n"]==1,h)
+    pop.bring_to_front(); pop.click('input[data-key=viewsPos][value=off] + span'); pop.wait_for_timeout(300); pg.bring_to_front(); pg.wait_for_timeout(1500)
+    check("选「不显示」:全部清除",pg.evaluate("document.querySelectorAll('.fl-views').length")==0)
     c=pg.evaluate("[...document.querySelectorAll('main ul li, aside li')].map(l=>{const b=l.querySelector('.fl-badge');return {badge:!!b,compact:!!b&&!b.querySelector('.fl-tag'),dim:l.classList.contains('fl-dim')}})")
     print(c)
     check("粉丝列表的行出徽标",c[0]["badge"] and c[1]["badge"],c)

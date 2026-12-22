@@ -28,6 +28,7 @@
     notifyMark: true,     // 通知页:谁关注了你,每个新粉丝旁边显示粉丝数和标签;粉丝数达到提醒线的高亮
     notifyLine: 10000,    // 大号提醒线(粉丝数)
     reviewBtn: true,      // 个人主页上的"推文复盘"小图标
+    viewsPos: "bar",      // 阅读量显示位置:bar 操作栏(默认,X 把阅读量藏起来后,补回原来的位置)/ header 头部时间旁 / off 不显示
     flowSize: "m",        // 流速标大小:m 标准 / l 大 / xl 特大
     avatarSpin: false,    // 头像环转起来(默认静态,不晃眼)
     avatarFx: true,       // 头像特效:按这条推文的流速,给作者头像加圈和小角色
