@@ -5,7 +5,7 @@
   const DOM_KEY = "fl_dom";
   const DEFAULTS = {
     enabled: true, showRatio: false, tierColors: true, hoverCard: true,
-    trackHistory: true, dimLowQuality: true, flow: true, viewsPos: "bar", lowFanHit: true, flowFx: true, replyMark: true, replyDim: false, rewardRate: "", cardsHidden: "", rewardCard: true, rewardAuto: true, reviewBtn: true, flowSize: "m", cardBtn: true, avatarFx: true, avatarSpin: false, flowPos: "corner", hideForeign: true, layout: "below", maxTags: 3, debug: false,
+    trackHistory: true, dimLowQuality: true, flow: true, viewsPos: "bar", pot: true, potFx: true, potMaxFans: "5000", flowFx: true, replyMark: true, replyDim: false, rewardRate: "", cardsHidden: "", rewardCard: true, rewardAuto: true, reviewBtn: true, flowSize: "m", cardBtn: true, avatarFx: true, avatarSpin: false, flowPos: "corner", hideForeign: true, layout: "below", maxTags: 3, debug: false,
     customDomains: "",
     tags: { domain: true, relation: true, bigV: true, farm: true, newAcct: true, oldAcct: true, engaged: true, lowActive: true },
   };

@@ -81,7 +81,14 @@
           <label><input type="radio" name="flowPos" data-key="flowPos" value="header"><span>头部</span></label>
           <label><input type="radio" name="flowPos" data-key="flowPos" value="bar"><span>底部</span></label>
         </div>
-        <label class="row"><span>低粉爆款标记<small>作者 5000 粉以内,发出 7 天内被看超过 1 万次、且是粉丝数的 5 倍以上:在作者粉丝数后面标「💎 低粉爆款 N倍」,值得重点看</small></span><span class="sw"><input type="checkbox" data-key="lowFanHit"><i></i></span></label>
+        <label class="row"><span>潜力标<small>挨在流速标左边,每条帖子都标:被看次数是粉丝数的几倍,按发出多久打折(30 天 7 折、90 天 5 折、一年约 3 折),标上写的就是打折后的数。🫧&lt;1 圈内 🔹≥1 圈边 💠≥3 破圈 ✨≥10 出圈 💎≥30 爆款 👑≥100 神帖 🏆≥1000 传奇;粉丝不到 1000 的按 1000 算(被看次数本身也得够多);X 标了广告的标 💰 广告,点赞率低得离谱的标 💰 疑似投放。只看粉丝多少,不看粉丝质量</small></span><span class="sw"><input type="checkbox" data-key="pot"><i></i></span></label>
+        <label class="row"><span>潜力标动效<small>只给最高三档:💎 紫蓝流光、👑 金色流光、🏆 彩虹流光,其余四档不动、只靠颜色区分。短时间内的低粉爆贴(3 天内、作者在下面这条线以内、被看超过粉丝数 10 倍,不算回复和投放)保留自己那档的颜色,外面加一圈往外扩的绿色光环,写成「低粉新爆 N倍」。系统开了"减少动态效果"时自动关闭</small></span><span class="sw"><input type="checkbox" data-key="potFx"><i></i></span></label>
+        <div class="row nohover"><span>多少粉以内算低粉<small>只影响要不要动起来,不影响倍数</small></span></div>
+        <div class="seg">
+          <label><input type="radio" name="potMaxFans" data-key="potMaxFans" value="2000"><span>2000</span></label>
+          <label><input type="radio" name="potMaxFans" data-key="potMaxFans" value="5000"><span>5000</span></label>
+          <label><input type="radio" name="potMaxFans" data-key="potMaxFans" value="10000"><span>1 万</span></label>
+        </div>
         <div class="row nohover"><span>阅读量<small>X 改版后时间线上不再显示阅读量。这里在时间线上把它补回来(帖子详情页不加):默认放在操作栏(点赞右边),小灰字;也可放头部时间旁,或不显示。刚发出几十秒内 X 还没给数,暂不显示</small></span></div>
         <div class="seg">
           <label><input type="radio" name="viewsPos" data-key="viewsPos" value="bar"><span>操作栏</span></label>

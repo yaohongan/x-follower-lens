@@ -95,6 +95,22 @@ function migrate28(cb) {
     chrome.storage.local.set(patch, () => { if (cb) cb(); });
   });
 }
-chrome.runtime.onInstalled.addListener(() => { migrate28(); self.FollowerLensStore.migrate(); });
+// 扩展刷新或更新后,Chrome 不会给已经打开的 X 页面补装新脚本:旧脚本失联后页面上什么都没了,
+// 站内跳转(点通知、加载新帖)也不会重新装,只有整页刷新才回来。这里主动补装。
+async function reinject(reason) {
+  if (reason !== "install" && reason !== "update") return;
+  const manifest = chrome.runtime.getManifest();
+  const main = manifest.content_scripts.find((c) => c.world === "MAIN");
+  const page = manifest.content_scripts.find((c) => c.world !== "MAIN");
+  for (const tab of await chrome.tabs.query({ url: page.matches })) {
+    if (tab.discarded) continue;   // 休眠的标签点开时本来就会整页加载
+    const target = { tabId: tab.id };
+    const skip = () => {};
+    // 抓数脚本在页面主世界,更新时它还在,再装一遍会重复挂钩;只有第一次安装时页面里才没有它
+    if (reason === "install") chrome.scripting.executeScript({ target, files: main.js, world: "MAIN" }).catch(skip);
+    chrome.scripting.insertCSS({ target, files: page.css }).then(() => chrome.scripting.executeScript({ target, files: page.js })).catch(skip);
+  }
+}
+chrome.runtime.onInstalled.addListener((details) => { migrate28(); self.FollowerLensStore.migrate(); reinject(details.reason).catch(() => {}); });
 
 chrome.tabs.onRemoved.addListener((id) => { if (tabs.has(id)) finish(id); });

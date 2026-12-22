@@ -7,14 +7,15 @@ assert.strictEqual(rd({ created_at: "Mon Jan 01 00:00:00 +0000 2016" }).createdA
 assert.strictEqual(rd({}).createdAt, null, "两种都没有:null,不是 1970 年");
 console.log("PASS unit_user");
 
-// 低粉爆款:5000 粉以内、7 天内、≥1 万次且 ≥ 粉丝数 5 倍
+// 潜力标:被看次数 ÷ 粉丝数(不到 1000 按 1000),按发出多久打折
 const now = Date.parse("2026-12-22T12:00:00Z"), at = (h) => new Date(now - h * 3600e3).toISOString();
-const hit = (views, f, h) => P.lowFanHit({ views, createdAt: at(h) }, f, now);
-assert.strictEqual(hit(31600, 3000, 5) > 10, true);
-assert.strictEqual(hit(9999, 100, 5), null, "不到 1 万次");
-assert.strictEqual(hit(20000, 4500, 5), null, "不到 5 倍");
-assert.strictEqual(hit(500000, 6000, 5), null, "超过 5000 粉");
-assert.strictEqual(hit(31600, 3000, 170), null, "超过 7 天");
-assert.strictEqual(hit(31600, undefined, 5), null, "不知道粉丝数");
-assert.strictEqual(Math.floor(hit(121000, 1643, 72)), 73, "三天前爆的也要标");
-console.log("PASS unit lowFanHit");
+const pot = (views, f, h, more) => P.potentialOf(Object.assign({ views, likes: views / 100, createdAt: at(h) }, more), f, now, "5000");
+assert.strictEqual(pot(80000, 3000, 5).tier, 3); assert.strictEqual(pot(80000, 3000, 5).hot, true);
+assert.strictEqual(pot(8000, 21, 5).tier, 2, "粉丝按 1000 起算"); assert.strictEqual(pot(8000, 21, 5).hot, false);
+assert.strictEqual(pot(80000, 3000, 100).hot, false, "超过 3 天");
+assert.strictEqual(pot(80000, 3000, 5, { replyTo: "1" }).hot, false, "回复不算");
+assert.strictEqual(pot(90000, 3000, 5, { likes: 20 }).ad, true, "点赞率太低");
+assert.strictEqual(pot(80000, 3000, 5, { promoted: true }).ad, true);
+assert.strictEqual(pot(80000, undefined, 5), null, "不知道粉丝数");
+assert.strictEqual(P.extract({ promotedOn: true, t: { __typename: "Tweet", rest_id: "9", legacy: { favorite_count: 1 }, core: { user_results: { result: { __typename: "User", core: { screen_name: "a" }, relationship_counts: { followers: 1 } } } } } }).tweets[0].promoted, undefined, "布尔开关不算广告");
+console.log("PASS unit potential");

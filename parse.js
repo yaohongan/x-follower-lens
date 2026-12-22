@@ -23,7 +23,9 @@
     replyDim: false,      // 评论区:疑似互粉号/低活跃号的回复淡化(默认关)
     reviewBtn: true,      // 个人主页上的"推文复盘"小图标
     viewsPos: "bar",      // 阅读量显示位置:bar 操作栏(默认,X 把阅读量藏起来后,补回原来的位置)/ header 头部时间旁 / off 不显示
-    lowFanHit: true,      // 低粉爆款标记:作者粉丝不多、这条却被大量观看,在操作栏标 💎 和倍数
+    pot: true,            // 潜力标:被看次数是粉丝数的几倍(按发出多久打折),挨着流速标显示
+    potFx: true,          // 潜力标动效:只给 💎 👑 🏆 三档和「低粉新爆」,其余档静态
+    potMaxFans: "5000",   // 多少粉以内算"低粉"(只影响要不要动起来,不影响倍数)
     flowSize: "m",        // 流速标大小:m 标准 / l 大 / xl 特大
     avatarSpin: false,    // 头像环转起来(默认静态,不晃眼)
     avatarFx: true,       // 头像特效:按这条推文的流速,给作者头像加圈和小角色
@@ -159,6 +161,7 @@
     const fav = counts.favorite_count !== undefined ? counts.favorite_count : legacy.favorite_count;
     if (!t.rest_id || fav === undefined) return null;
     const views = t.views && t.views.count !== undefined ? num(t.views.count) : 0;
+    const likes = num(fav);
     const ms = Number(details.created_at_ms);
     const createdAt = legacy.created_at || (ms > 0 ? new Date(ms).toISOString() : null);
     const pick = (k) => (counts[k] !== undefined ? counts[k] : legacy[k]);
@@ -169,6 +172,7 @@
       author,
       views,
       createdAt,
+      likes,
       replies: num(pick("reply_count")),
       replyTo: legacy.in_reply_to_status_id_str || rt || null,   // 这条本身是回复(回复的回复不值得去抢)
       text: full && !/^RT @/.test(full) ? full : "",   // 转推的正文不是作者写的,不算
@@ -182,12 +186,20 @@
   function extract(json) {
     const users = [];
     const tweets = [];
+    // 广告:时间线里的广告条目带 promotedMetadata(改版后也可能叫 promoted_metadata 之类),条目编号以 promoted 开头。
+    // 不认死一个字段名:条目自己身上有 promoted 开头、有值的字段,或编号以 promoted 开头,它下面的那条推文就记成广告。
+    // 只记"这一条":推文里面引用的别人的帖子不算广告(走进推文以后就不再往下传)
 
     // JSON.parse 出来的是树,没有环,不需要 WeakSet 去重(对几百 KB 的响应能省不少)
-    (function walk(node) {
+    (function walk(node, promo) {
       if (!node || typeof node !== "object") return;
-      if (Array.isArray(node)) { for (let i = 0; i < node.length; i++) walk(node[i]); return; }
+      if (Array.isArray(node)) { for (let i = 0; i < node.length; i++) walk(node[i], promo); return; }
 
+      if (!promo) {
+        if (typeof node.entryId === "string" && node.entryId.startsWith("promoted")) promo = true;
+        else for (const k in node) if (k.charCodeAt(0) === 112 && k.startsWith("promoted") && node[k] && typeof node[k] === "object") { promo = true; break; }
+      }
+      let inner = promo;
       if (node.__typename === "User") {
         const u = readUser(node);
         if (u) users.push(u);
@@ -196,11 +208,12 @@
         const author = au && readUser(au);
         if (author) {
           const t = readTweet(node, author.handle);
-          if (t) tweets.push(t);
+          if (t) { if (promo) t.promoted = true; tweets.push(t); }
         }
+        inner = false;
       }
-      for (const k in node) walk(node[k]);
-    })(json);
+      for (const k in node) walk(node[k], inner);
+    })(json, false);
 
     return { users, tweets };
   }
@@ -437,15 +450,54 @@
     return m >= 1000 ? (m / 1000).toFixed(m >= 10000 ? 0 : 1).replace(/\.0$/, "") + "k" : m >= 10 ? String(Math.round(m)) : m >= 1 ? m.toFixed(1).replace(/\.0$/, "") : "<1";
   }
 
-  // 低粉爆款:作者 ≤5000 粉、发出 7 天内、被看 ≥1 万次且 ≥ 粉丝数的 5 倍。返回倍数,不是就返回 null
-  const HIT = { maxFollowers: 5000, minViews: 10000, minTimes: 5, maxAgeH: 168 };
-  function lowFanHit(t, followers, now) {
-    if (!t || !t.createdAt || !(followers >= 1) || followers > HIT.maxFollowers || !(t.views >= HIT.minViews)) return null;
+  // ---- 潜力值:被看次数是粉丝数的几倍,再按发出多久打个折 ----
+  // 用来找"能复刻的帖子"。和流速不同:流速只看快不快(大号天然快),潜力只看"超出粉丝盘子多少",
+  // 粉丝少、却被看了很多次,说明是内容本身被推荐出去了,换谁发都有机会。不看粉丝质量,只看粉丝多少。
+  // 档位按倍数每档约 ×3(对数上均匀,和流速标的分档思路一样),最上面加一档 ≥1000。用 20 个账号 3783 条原创帖核过分布(粉丝数用现在的):
+  //   <1 倍 89%、1~3 倍 5.9%、3~10 倍 2.8%、10~30 倍 1.2%、30~100 倍 0.6%、≥100 倍 0.2%。
+  //   ≥300 倍的几乎都是点赞率极低的投放帖,所以 100 以上不再细分,交给「疑似投放」去筛。
+  // 每一档都显示(和流速标一样),只有最高三档带动效;「低粉新爆」另外单独带最猛的动效。
+  const POT_TIERS = [
+    { emoji: "🫧", name: "圈内" },   // 被看次数还没粉丝多
+    { emoji: "🔹", name: "圈边" },   // 刚过粉丝数,还在粉丝圈子附近
+    { emoji: "💠", name: "破圈" },   // 好几倍了才算破圈
+    { emoji: "✨", name: "出圈" },
+    { emoji: "💎", name: "爆款" },
+    { emoji: "👑", name: "神帖" },
+    { emoji: "🏆", name: "传奇" },   // ≥1000:粉丝按 1000 起算,所以至少被看 100 万次
+  ];
+  const POT = {
+    lines: [1, 3, 10, 30, 100, 1000],    // 打折后的潜力值分档线
+    // 粉丝不到 1000 的按 1000 算:把"被看次数本身够不够多"也算进来。21 粉被看 8000 次,按真实粉丝是 386 倍,
+    // 可 8000 次算不上爆;按 1000 算是 8 倍(💠 破圈)。这样每一档自带浏览量门槛:✨ 至少 1 万次、💎 3 万、👑 10 万、🏆 100 万,
+    // 标上的数和颜色也始终对得上(不用再"浏览量不够就降档")。粉丝过千的号不受影响
+    fanFloor: 1000,
+    hot: { maxAgeH: 72, minTimes: 10 },   // 短时间内的低粉爆贴:3 天内、≥10 倍(粉丝按 1000 起算,所以至少 1 万次)、作者在"低粉"线以内、不是回复
+    ad: { minViews: 50000, maxLikeRate: 0.001 },           // 疑似花钱投放:5 万次以上,点赞率却不到 0.1%(自然帖子一般 0.3%~2%;实测投放帖多在 0.01%~0.09%)
+  };
+  // 时间折扣:1 / √(1 + 天数/30)。昨天 ≈ 不打折,7 天 9 折,30 天 7 折,90 天 5 折,一年约 3 折
+  function potAgeWeight(ageH) { return 1 / Math.sqrt(1 + Math.max(0, ageH) / 24 / 30); }
+
+  // t: { views, likes, createdAt, replyTo, promoted };返回 null 表示不显示(没有浏览量、时间不对)
+  function potentialOf(t, followers, now, maxFans) {
+    if (!t || !t.createdAt || !(t.views >= 1) || !(followers >= 0)) return null;
     const ageH = (now - new Date(t.createdAt).getTime()) / 3600e3;
-    if (!(ageH >= 0 && ageH <= HIT.maxAgeH)) return null;
-    const times = t.views / followers;
-    return times >= HIT.minTimes ? times : null;
+    if (!(ageH >= 1 / 60)) return null;
+    const times = t.views / Math.max(followers, POT.fanFloor);
+    const weight = potAgeWeight(ageH);
+    const score = times * weight;
+    let tier = 0;
+    while (tier < POT.lines.length && score >= POT.lines[tier]) tier++;
+    const likeRate = t.likes >= 0 && t.views > 0 ? t.likes / t.views : null;
+    const promoted = !!t.promoted;
+    const ad = promoted || (likeRate !== null && t.views >= POT.ad.minViews && likeRate < POT.ad.maxLikeRate);
+    const lowFan = followers <= (Number(maxFans) || 5000);
+    const reply = !!t.replyTo;
+    const hot = !ad && !reply && lowFan && ageH <= POT.hot.maxAgeH && times >= POT.hot.minTimes;
+    return { times, weight, score, tier, ageH, likeRate, ad, promoted, lowFan, reply, hot, floored: followers < POT.fanFloor, ...POT_TIERS[tier] };
   }
+  // 倍数的写法:≥10 取整,<10 留一位小数
+  function fmtTimes(x) { return x >= 10 ? String(Math.round(x)) : x >= 0.1 ? x.toFixed(1).replace(/\.0$/, "") : "<0.1"; }
 
   // TA 平时的水平:同一作者已经"发酵完"(发出 ≥24 小时、≤90 天)的其它推文,浏览量的中位数。样本不足 3 条返回 null。
   // items: [{ id, views, createdAt }];selfId 本条不算进去
@@ -788,7 +840,7 @@
   const encHist = (arr) => arr.map((p) => Math.round(p[0] / 60000).toString(36) + ":" + Math.max(0, Math.round(p[1])).toString(36)).join(";");
   const decHist = (v) => Array.isArray(v) ? v : typeof v === "string" && v ? v.split(";").map((s) => { const i = s.indexOf(":"); return [parseInt(s.slice(0, i), 36) * 60000, parseInt(s.slice(i + 1), 36)]; }).filter((p) => p[0] > 0 && p[1] >= 0) : [];
 
-  const api = { calibrationSample, priorPerVerified, RATE_REFS, payRate, autoUrgent, qualRatio, incomeForecast, snapshotForecast, forecastReview, PRIOR_PER_K, parseDateText, parseJoinedPage, payoutSummary, encHist, decHist, parseCount, rewardSummary, rewardDayFor, autoNeed, parseOverviewDaily, rewardDaily, followerEta, FOLLOW_LADDER, pickDomains, tweetDomains, parseCustomDomains, DOMAINS, FLOW_TIERS, flowOf, lowFanHit, trendOf, fmtRate, DEFAULTS, mergeSettings, extract, tags, tier, fmt, fmtRatio, ratioOf, engagementOf, shouldDim, deltaFrom, qualityScore, fmtPace, usualViews, statusOf, tweetsSummary };
+  const api = { calibrationSample, priorPerVerified, RATE_REFS, payRate, autoUrgent, qualRatio, incomeForecast, snapshotForecast, forecastReview, PRIOR_PER_K, parseDateText, parseJoinedPage, payoutSummary, encHist, decHist, parseCount, rewardSummary, rewardDayFor, autoNeed, parseOverviewDaily, rewardDaily, followerEta, FOLLOW_LADDER, pickDomains, tweetDomains, parseCustomDomains, DOMAINS, FLOW_TIERS, flowOf, POT, POT_TIERS, potAgeWeight, potentialOf, fmtTimes, trendOf, fmtRate, DEFAULTS, mergeSettings, extract, tags, tier, fmt, fmtRatio, ratioOf, engagementOf, shouldDim, deltaFrom, qualityScore, fmtPace, usualViews, statusOf, tweetsSummary };
   if (typeof module !== "undefined") module.exports = api;
   else root.FollowerLensParse = api;
 })(typeof window !== "undefined" ? window : globalThis);

@@ -1,4 +1,6 @@
 (() => {
+  // 同一个版本的脚本只跑一份(安装时补装可能和清单注入撞上);扩展刷新后旧的那份已经失联,新的照常接手
+  if (window.__followerLensRunning && window.__followerLensRunning()) return;
   const P = window.FollowerLensParse;
   // 节奏系数:只有自动化测试的假页面会在 <html> 上打 data-fl-test-fast 标记,把自动加载、定时保存的等待缩到十分之一;真实的 X 页面没有这个标记
   const PACE = () => (document.documentElement.hasAttribute("data-fl-test-fast") ? 0.1 : 1);
@@ -14,8 +16,11 @@
   // 已经打开的 X 页面里,旧脚本还在跑,但它和扩展的连接已经断了:这时任何 chrome.* 调用都会抛 "Extension context invalidated"
   // (在 chrome://extensions 的错误页里一条接一条)。根因是孤儿脚本不知道自己已经死了,还在用定时器和事件继续调用 chrome.*。
   // 所以:统一的存活检查 + 死了就自己收拾干净(清掉画上去的东西、所有定时器和事件入口都不再动),新脚本会在新页面里接手
+  // 扩展刷新/更新后,后台会把新脚本补装进这个页面:新的一来,先让还没走的旧脚本立刻收摊,免得它晚一步把新画的标清掉
+  document.dispatchEvent(new Event("fl-takeover"));
   let dead = false;
   const alive = () => { try { return !!(typeof chrome !== "undefined" && chrome.runtime && chrome.runtime.id); } catch (_) { return false; } };
+  window.__followerLensRunning = () => !dead && alive();
   function die() {
     if (dead) return;
     dead = true;
@@ -23,6 +28,7 @@
   }
   // 有时 chrome.runtime.id 还读得出来、但调用已经失效:所以也按错误信息认「死了」
   const deadErr = (e) => /context invalidated/i.test(String((e && (e.message || e.reason && e.reason.message)) || e || ""));
+  document.addEventListener("fl-takeover", die);
   window.addEventListener("unhandledrejection", (e) => { if (deadErr(e.reason) || !alive()) { e.preventDefault(); die(); } });
   window.addEventListener("error", (e) => { if (deadErr(e.error || e.message)) { e.preventDefault(); die(); } });
   function every(fn, ms) {
@@ -81,7 +87,7 @@
     });
     chrome.storage.onChanged.addListener((changes, area) => {
       if (area !== "local") return;
-      if (changes.fl_cleared) { histPending.clear(); histSent.clear(); histCache.clear(); users.clear(); userTs.clear(); usersDirty = false; scheduleRender(); }  // 弹窗里清除了记录
+      if (changes.fl_cleared) { histPending.clear(); histSent.clear(); histCache.clear(); userTs.clear(); usersDirty = false; scheduleRender(); }  // 弹窗里清除了记录。users 留在内存里给当前页面用:清掉 userTs 就不会再写回磁盘,徽标才能按清除后的状态重画
       if (changes[DOM_KEY] && changes[DOM_KEY].newValue === undefined) { domScores.clear(); scheduleRender(); }
       if (!changes[SETTINGS_KEY]) return;
       settings = P.mergeSettings(changes[SETTINGS_KEY].newValue);
@@ -220,15 +226,18 @@
     if (!draining) { draining = true; setTimeout(drain, 0); }
   }
 
+  const seenSeq = new Set();
   window.addEventListener("message", (e) => {
     if (e.source !== window || !e.data || e.data.source !== "follower-lens") return;
     if (dead || !alive()) { die(); return; }
+    if (e.data.seq) { if (seenSeq.has(e.data.seq)) return; seenSeq.add(e.data.seq); }   // 补发的和现场收到的是同一包时只算一次
     msgCount++;
     if (e.data.dx) { noteDx(e.data.dx); return; }
     if (e.data.ao) { noteAO(e.data.ao); return; }
     if (!settings) { pending.push({ body: e.data.body, op: e.data.op }); return; }
     enqueue(e.data.body, e.data.op);
   });
+  window.postMessage({ source: "follower-lens-replay" }, "*");   // 把装上之前页面已经收到的数据要过来
 
   // ---------- 原创内容奖励:进度记录 + 原始响应(实验) ----------
   // 奖励页上只有一个累计数(过去 90 天已验证首页曝光)。每次你打开那个页面,插件把它记下来(按天一条,只存本地),弹窗里用它画进度。
@@ -378,7 +387,8 @@
         obs.push({ views: t.views, at: Date.now() });
         if (obs.length > 8) obs.shift();
       }
-      tweetInfo.set(t.id, { views: t.views, createdAt: t.createdAt, author: t.author, obs, replies: t.replies, replyTo: t.replyTo });
+      // promoted 一旦见过就记住:同一条推文从别的接口(主页、详情页)再拿到时不带广告标记,但播放量里照样有买来的那部分
+      tweetInfo.set(t.id, { views: t.views, likes: t.likes, promoted: !!(t.promoted || (prevInfo && prevInfo.promoted)), createdAt: t.createdAt, author: t.author, obs, replies: t.replies, replyTo: t.replyTo });
       if (myReplyIds.has(t.id) && t.views > 0) { replyViewQ.set(t.id, t.views); histDirty = true; scheduleSave(); }   // 你自己的回复又刷到了:更新它被看了多少次
       let ai = authorTweets.get(t.author);
       if (!ai) authorTweets.set(t.author, (ai = new Map()));
@@ -506,6 +516,13 @@
       if (n === badge || badge.contains(n)) continue;
       if (n.clientWidth > 0 && n.scrollWidth > n.clientWidth + 1) return true;
     }
+    // 只差零点几像素也会出省略号,而 scrollWidth / clientWidth 都是取整的,看不出来:设了省略号、宽度又刚好卡住的,量一下文字的实际宽度
+    for (const n of un.querySelectorAll("*")) {
+      if (n === badge || badge.contains(n) || !(n.clientWidth > 0) || n.scrollWidth < n.clientWidth || getComputedStyle(n).textOverflow !== "ellipsis") continue;
+      const r = document.createRange();
+      r.selectNodeContents(n);
+      if (r.getBoundingClientRect().width > n.getBoundingClientRect().width + 0.01) return true;
+    }
     return false;
   }
 
@@ -574,6 +591,12 @@
     // 绝不退而去抓页面上别的 /status/ 链接(引用卡片里原帖的),不然 1320 次浏览的引用帖会标成原帖的 3 万
     const own = XD.ownStatusId(article);
     if (own) return tweetInfo.has(own) ? own : null;
+    // 详情页的主帖:头部没有时间链接(时间挪到了正文下面,改版后有时连那个链接都没有)。地址栏里就是它的编号,作者对得上就用
+    const pm = /^\/([A-Za-z0-9_]{1,15})\/status\/(\d+)/.exec(location.pathname);
+    if (pm && tweetInfo.has(pm[2]) && !XD.inQuote(article) && isFocal(article)) {
+      const un = XD.userName(article), h = un && XD.handleOf(un);
+      if (h && tweetInfo.get(pm[2]).author === String(h).toLowerCase()) return pm[2];
+    }
     // 下面只给旧版页面兜底(发布时间链接里有 <time>)
     for (const a of article.querySelectorAll('a[href*="/status/"]')) {
       if (XD.inQuote(a) || !a.querySelector("time")) continue;
@@ -581,6 +604,12 @@
       if (m) return tweetInfo.has(m[1]) ? m[1] : null;
     }
     return null;
+  }
+
+  // 详情页上认不出自己编号的那些推文里,只有第一条能算主帖;后面的(同作者的自回复等)认不出就不显示,不借主帖的数
+  function isFocal(article) {
+    for (const a of XD.tweets()) if (!XD.inQuote(a) && !XD.ownStatusId(a)) return a === article;
+    return false;
   }
 
   // 别的插件的流速标。SoPilot 在时间线上是挂在 article 下的绝对定位浮层,在推文详情页上却是 position: static、
@@ -709,9 +738,13 @@
     const un = art && XD.userName(art);
     if (!un) return;
     const ur = un.getBoundingClientRect(), cr = chip.getBoundingClientRect();
+    // 潜力标挨在流速标左边:两个当成一组挪,"不压名字"按潜力标的左边缘算
+    const prev = chip.classList.contains("fl-flow") ? chip.previousElementSibling : null;
+    const pot = prev && prev.classList.contains("fl-pot") ? prev : null;
+    const leftEdge = pot ? pot.getBoundingClientRect().left : cr.left;
     let L = Infinity, ref = null;
     for (const b of art.querySelectorAll('button, [role="button"]')) {
-      if (chip.contains(b) || un.contains(b)) continue;
+      if (chip.contains(b) || un.contains(b) || (pot && pot.contains(b))) continue;
       const r = b.getBoundingClientRect();
       if (!r.width || !r.height || r.top < ur.top - 12 || r.top > ur.bottom + 4 || r.left <= ur.left + 60) continue;
       if (r.left >= L) continue;
@@ -719,10 +752,11 @@
       if (cs.visibility === "hidden" || cs.opacity === "0" || cs.display === "none") continue;
       L = r.left; ref = r;
     }
-    if (L === Infinity) return;
+    const syncPot = () => { if (pot && (pot.style.left !== chip.style.left || pot.style.top !== chip.style.top)) { pot.style.position = "relative"; pot.style.left = chip.style.left; pot.style.top = chip.style.top; } };
+    if (L === Infinity) { syncPot(); return; }
     let dx = Math.round(L - 8 - cr.right);
     if (Math.abs(dx) <= 3 || dx > 900 || dx < -900) dx = 0;
-    if (dx && cr.left + dx < ur.right + 4) dx = Math.round(ur.right + 4 - cr.left);   // 绝不压到名字
+    if (dx && leftEdge + dx < ur.right + 4) dx = Math.round(ur.right + 4 - leftEdge);   // 绝不压到名字
     if (Math.abs(dx) <= 3) dx = 0;
     let dy = Math.round(ref.top + ref.height / 2 - (cr.top + cr.height / 2));        // 和最近的可见按钮上下居中
     if (Math.abs(dy) <= 1 || Math.abs(dy) > 16) dy = 0;
@@ -731,6 +765,7 @@
       if (dx) chip.style.left = `${(parseFloat(chip.style.left) || 0) + dx}px`;
       if (dy) chip.style.top = `${(parseFloat(chip.style.top) || 0) + dy}px`;
     }
+    syncPot();
     if (settings.debug) selfCheck(chip, art, un, ref);
   }
 
@@ -755,7 +790,7 @@
     if (alignRaf) return;
     alignRaf = requestAnimationFrame(() => {
       alignRaf = 0;
-      for (const a of alignQueue) { const c = a.isConnected && a.querySelector(".fl-flow"); if (c) snapRight(c); }
+      for (const a of alignQueue) { const c = a.isConnected && (a.querySelector(".fl-flow") || a.querySelector(".fl-pot")); if (c) snapRight(c); }
       alignQueue.clear();
     });
   }
@@ -765,7 +800,7 @@
     const ro = new ResizeObserver(() => queueAlign(art));
     ro.observe(row);
     if (row.lastElementChild) ro.observe(row.lastElementChild);
-    new MutationObserver((ms) => { if (ms.some((m) => !(m.target.closest && m.target.closest(".fl-flow")) && !(m.target.classList && m.target.classList.contains("fl-flow")))) queueAlign(art); })
+    new MutationObserver((ms) => { if (ms.some((m) => !(m.target.closest && m.target.closest(".fl-flow, .fl-pot")) && !(m.target.classList && (m.target.classList.contains("fl-flow") || m.target.classList.contains("fl-pot"))))) queueAlign(art); })
       .observe(row, { childList: true, subtree: true });
   }
 
@@ -813,6 +848,8 @@
     if (!place) { if (old) old.remove(); return; }
 
     if (old) old.remove();
+    const potOld = article.querySelector(".fl-pot");
+    if (potOld) potOld.remove();
 
     const chip = document.createElement("span");
     chip.className = `fl-flow f${disp.tier}` + (place === "h" ? " fl-flow-h" : "") + (settings.flowFx && disp.tier >= 3 ? " fl-fx" : "");
@@ -845,6 +882,7 @@
     }
     chip.dataset.flPlace = place;
     chip.dataset.flLevel = String(level);
+    chip._flLevels = levels; chip._flEmoji = disp.emoji;   // 潜力标放不下时会借用:把流速标缩短一档
 
     // 放好 1.5 秒和 4 秒后各复查一次(别的插件的标可能晚到)。只在"位置决策真的变了"时才重建,否则不动
     if (!flowRechecked.has(article)) {
@@ -867,6 +905,162 @@
       setTimeout(recheck, 4000);
       setTimeout(recheck, 9000);
     }
+  }
+
+  // ----- 潜力标:被看次数是粉丝数的几倍(按发出多久打折),挨在流速标左边 -----
+  // 流速看"快不快",大号天然快;潜力看"超出粉丝盘子多少",用来找能复刻的帖子。
+  // 没有流速标的推文(发出超过 30 天、或关了流速标)也照样标:一年前的爆贴打完折仍有参考价值。
+  const potCardData = new WeakMap();
+  const potNoRoom = new WeakMap();   // article -> 上次放不下时的情形
+  function potLevels(d) {
+    if (d.ad) return [{ t: `💰 ${d.promoted ? "广告" : "疑似投放"}` }, { t: "💰" }];
+    return d.hot
+      ? [{ t: `${d.emoji} 低粉新爆 ${d.x}倍` }, { t: `${d.emoji} ${d.x}倍` }, { t: d.emoji }]
+      : [{ t: `${d.emoji} ${d.x}倍` }, { t: d.emoji }];
+  }
+  function setPot(chip, text, emoji) {
+    chip.textContent = "";
+    if (chip.classList.contains("fl-pfx")) chip.append(mk("fl-fxbg"));
+    chip.append(mk("fl-emo", emoji), document.createTextNode(text.slice(emoji.length)));
+  }
+  function potCardHtml(d) {
+    const { pot, views, followers } = d;
+    const pct = (r) => (r * 100).toFixed(r >= 0.01 ? 1 : r >= 0.001 ? 2 : 3) + "%";
+    const head = pot.ad ? `💰 ${pot.promoted ? "X 标了这是广告" : "疑似花钱投放"}` : `${pot.emoji} 潜力 · ${pot.name}${pot.hot ? " · 短时间内的低粉爆贴" : ""}`;
+    const rows = [
+      ["作者粉丝", P.fmt(followers) + (pot.floored ? ' <span class="dim">(不到 1000 按 1000 算)</span>' : pot.lowFan ? ' <span class="dim">低粉</span>' : "")],
+      ["累计被看", Number(views).toLocaleString() + " 次"],
+      ["是粉丝数的", `${P.fmtTimes(pot.times)} 倍`],
+      ["已发出", `${fmtAge(pot.ageH)} <span class="dim">时间折扣 ×${pot.weight.toFixed(2)}</span>`],
+      ["潜力值(标上的数)", `<b>${P.fmtTimes(pot.times)} × ${pot.weight.toFixed(2)} = ${P.fmtTimes(pot.score)} 倍</b>`],
+    ];
+    if (pot.likeRate !== null) rows.push(["点赞率", pct(pot.likeRate) + (pot.ad ? ' <span class="dim">(自然帖子一般 0.3%~2%)</span>' : "")]);
+    const scale = `<div class="fl-tip-r"><span>潜力刻度</span><b style="font-weight:400;font-size:11.5px">🫧&lt;1 🔹≥1 💠≥3 ✨≥10 💎≥30 👑≥100 🏆≥1000</b></div>`;
+    const notes = [
+      "潜力值 = 累计被看 ÷ 粉丝数 × 时间折扣(7 天 9 折、30 天 7 折、90 天 5 折、一年约 3 折)",
+      "只看粉丝多少,不看粉丝质量:粉丝越少还被看得越多,越说明是内容本身被推荐出去了",
+      pot.hot ? `3 天内、作者 ${P.fmt(Number(settings.potMaxFans) || 5000)} 粉以内、被看超过粉丝数 10 倍:可以直接照着这个写法发` : "",
+      pot.tier === 0 && !pot.ad ? "被看次数还没粉丝多,大部分帖子都在这一档" : "",
+      pot.tier === 1 && !pot.ad ? "比粉丝数多一点,还在粉丝圈子附近,没破圈" : "",
+      pot.floored ? `作者只有 ${P.fmt(followers)} 粉,按 1000 算:按真实粉丝是 ${P.fmtTimes(views / Math.max(followers, 1))} 倍,但被看次数本身也得够多才算爆` : "",
+      pot.ad ? (pot.promoted ? "播放里有花钱买的部分,不能当自然爆款看(当投放素材参考可以)" : "被看这么多、点赞却这么少,多半是花钱投放买来的播放,不能当自然爆款看(当投放素材参考可以)") : "",
+      pot.reply ? "这是一条回复,流量多半来自被回复的那条帖子" : "",
+      pot.ageH < 24 ? "发出不到一天,倍数还会涨" : "",
+      pot.ageH > 24 * 30 ? "粉丝数是现在的,发帖那会儿可能更少,实际倍数会更高" : "",
+    ].filter(Boolean);
+    return `<div class="fl-tip-h">${head}</div>` + rows.map(([k, v]) => `<div class="fl-tip-r"><span>${k}</span><b>${v}</b></div>`).join("") + (pot.ad ? "" : scale) + notes.map((n) => `<div class="fl-tip-n">${n}</div>`).join("");
+  }
+  function bindPotHover(el, article) {
+    el.addEventListener("mouseenter", () => { const d = potCardData.get(article); if (d && settings.hoverCard) placeTip(el, potCardHtml(d)); });
+    el.addEventListener("mouseleave", hideTip);
+  }
+
+  // 页面上 X 自己打的广告标(时间线里广告帖的时间位置写着「Ad / 广告 / 推广」)。
+  // 接口里的广告字段改版后可能换名字,这里再从页面上认一遍,两边哪个认出来都算;认出来就记在这条推文上(点进详情页也还记得)
+  const AD_WORDS = new Set(["ad", "ads", "promoted", "sponsored", "广告", "推广", "已推广", "廣告", "推廣", "プロモーション", "광고"]);
+  const adSeen = new WeakMap();   // article -> 已经查过的推文编号(X 会回收 article 节点给别的推文用,所以按编号记)
+  function domAd(article, id) {
+    const rec = adSeen.get(article);
+    if (rec && rec.id === id && rec.n >= 3) return rec.ad;   // 同一条查过 3 次(广告标可能比正文晚一点画出来)就不再查
+    let ad = false;
+    // 只认头部那一行(名字 / 菜单那一带):正文下面的投票选项、链接卡片标题里写着「广告」「Ad」的,不是广告标
+    const un = XD.userName(article), ur = un && un.getBoundingClientRect();
+    if (!ur || !ur.height) return !!(rec && rec.id === id && rec.ad);
+    for (const el of article.querySelectorAll("span, div")) {
+      if (el.firstElementChild || el.closest('[data-testid="tweetText"], .fl-pot, .fl-flow, .fl-badge, .fl-line, .fl-views, a[href^="/"], button, [role="button"]')) continue;   // 按钮里的字不算:自己帖子右上角的「推广」是投广告的入口,不是广告标
+      const t = (el.textContent || "").trim();
+      if (!(t.length <= 12 && AD_WORDS.has(t.toLowerCase())) || XD.inQuote(el)) continue;
+      const r = el.getBoundingClientRect();
+      if (r.height && r.top >= ur.top - 16 && r.top < ur.bottom) { ad = true; break; }
+    }
+    adSeen.set(article, { id, n: rec && rec.id === id ? rec.n + 1 : 1, ad: ad || !!(rec && rec.id === id && rec.ad) });
+    return ad || !!(rec && rec.id === id && rec.ad);
+  }
+
+  function decoratePot(article) {
+    const old = article.querySelector(".fl-pot");
+    const id = tweetIdOf(article);
+    const info = id && tweetInfo.get(id);
+    const author = info && users.get(info.author);
+    if (info && !info.promoted && settings.pot && domAd(article, id)) info.promoted = true;
+    const pot = settings.pot && author ? P.potentialOf(info, author.followers, Date.now(), settings.potMaxFans) : null;
+    if (!pot) {
+      if (old) {
+        old.remove();
+        // 流速标之前为了给潜力标让地方缩短过:让它下一轮按没有潜力标重新排一次
+        const fc = article.querySelector(".fl-flow");
+        if (fc && fc.dataset.flLevel && fc.dataset.flLevel !== "0") { fc.dataset.flKey = ""; fc.dataset.flSig0 = ""; scheduleRender(); }
+      }
+      potCardData.delete(article);
+      return;
+    }
+    potCardData.set(article, { pot, views: info.views, followers: author.followers });
+    // 标上写打折后的潜力值:档位(颜色、动效)也是按它定的,数字和颜色才对得上(以前写没打折的倍数,30 天前的 120 倍会显示成紫色 💎「120倍」,看着像神帖却是爆款的样子)
+    const d = { emoji: pot.ad ? "💰" : pot.emoji, x: P.fmtTimes(pot.score), hot: pot.hot, ad: pot.ad, promoted: pot.promoted };
+    // 动效只给最高三档(💎 爆款、👑 神帖、🏆 传奇),低档只靠颜色区分;「低粉新爆」不管哪档都带最猛的动效;💰 投放不动
+    const fx = settings.potFx && !pot.ad && (pot.hot || pot.tier >= 4) ? " fl-pfx" : "";
+    const flowChip = article.querySelector(".fl-flow");
+    const key = `${pot.ad ? "ad" + (pot.promoted ? 1 : 0) : pot.tier}|${pot.hot ? 1 : 0}|${fx}|${settingsVer}`;
+    // 位置还对吗:有流速标就得紧挨在它左边;没有就待在原地
+    // (流速标在标题行、潜力标因为放不下去了底部,也算对;否则每次渲染都会重建)
+    const posOk = old && old.isConnected && (!flowChip || old.nextElementSibling === flowChip || (old.dataset.flPlace === "b" && flowChip.dataset.flPlace !== "b"));
+    if (posOk && old.dataset.flKey === key) {
+      // 只是倍数变了:原地改文字,不重建(动画不会重新开始)
+      const levels = potLevels(d);
+      const t = levels[Math.min(+old.dataset.flLevel || 0, levels.length - 1)].t;
+      const node = [...old.childNodes].find((n) => n.nodeType === 3);
+      if (node && node.nodeValue !== t.slice(d.emoji.length)) node.nodeValue = t.slice(d.emoji.length);
+      return;
+    }
+    if (old) old.remove();
+    const missKey = `${key}|${article.clientWidth}|${flowChip ? flowChip.dataset.flSig0 : ""}`;
+    if (potNoRoom.get(article) === missKey) return;
+
+    const chip = document.createElement("span");
+    chip.className = `fl-pot ${pot.ad ? "pad" : "p" + pot.tier}` + (pot.hot ? " hot" : "") + fx;
+    chip.dataset.flKey = key;
+    bindPotHover(chip, article);
+    const levels = potLevels(d);
+    const un = XD.userName(article);
+    const link = article.querySelector('[role="group"] a[href$="/analytics"]');
+    const cell = link && link.parentElement;
+    const fitCell = (host) => host.scrollWidth <= host.clientWidth + 1;
+    let place = "", level = 0;
+    const tryLevels = (fits) => { for (let i = 0; i < levels.length; i++) { level = i; setPot(chip, levels[i].t, d.emoji); if (fits()) return true; } return false; };
+
+    let ok = false;
+    if (flowChip && flowChip.isConnected) {
+      place = flowChip.dataset.flPlace === "b" ? "b" : "h";
+      if (place === "h") chip.classList.add("fl-pot-h");
+      flowChip.before(chip);
+      const fits = () => (place === "h" ? !(un && crowded(un, chip)) : fitCell(chip.parentElement));
+      ok = tryLevels(fits);
+      // 「低粉新爆」优先保住文字:放不下时先把流速标缩短一档(去掉档名,留速度)再试
+      const fl = flowChip._flLevels;
+      if (pot.hot && level > 0 && fl && (+flowChip.dataset.flLevel || 0) === 0 && fl.length > 2) {
+        const before = level;
+        setChip(flowChip, fl[1].t, flowChip._flEmoji);
+        flowChip.dataset.flLevel = "1";
+        ok = tryLevels(fits);
+        if (level >= before) { setChip(flowChip, fl[0].t, flowChip._flEmoji); flowChip.dataset.flLevel = "0"; ok = tryLevels(fits); }   // 缩了也没多放下:流速标还原
+      }
+      // 标题行连图标都放不下:改放到底部浏览量旁
+      if (!ok && place === "h" && cell) { place = "b"; chip.classList.remove("fl-pot-h"); cell.append(chip); ok = tryLevels(() => fitCell(cell)); }
+    } else {
+      // 没有流速标:自己排进标题行(菜单区左边),放不下就放到底部浏览量旁
+      const row = un && headerRow(un);
+      const menu = row && row.lastElementChild;
+      if (settings.flowPos !== "bar" && menu && !menu.classList.contains("fl-pot")) {
+        place = "h"; chip.classList.add("fl-pot-h"); menu.before(chip);
+        ok = tryLevels(() => !crowded(un, chip));
+        if (!ok && cell) { place = "b"; chip.classList.remove("fl-pot-h"); cell.append(chip); ok = tryLevels(() => fitCell(cell)); }
+      } else if (cell) { place = "b"; cell.append(chip); ok = tryLevels(() => fitCell(cell)); }
+      if (place === "h") watchAlign(article, row);
+    }
+    if (!place || !ok) { chip.remove(); potNoRoom.set(article, missKey); return; }
+    chip.dataset.flPlace = place;
+    chip.dataset.flLevel = String(level);
+    if (place === "h") snapRight(flowChip && flowChip.isConnected && flowChip.dataset.flPlace !== "b" ? flowChip : chip);
   }
 
   // ----- 头像光环:按这条推文的流速,每一档配不一样的光环 -----
@@ -922,7 +1116,7 @@
     const lowTop = cr.top + cr.height * 0.55;
     for (const n of host.querySelectorAll("*")) {
       if (n === container || n.contains(container)) continue;
-      if (n.closest(".fl-ring, .fl-avx, .fl-ring-badge, .fl-flow, .fl-badge, .fl-line")) continue;
+      if (n.closest(".fl-ring, .fl-avx, .fl-ring-badge, .fl-flow, .fl-pot, .fl-badge, .fl-line")) continue;
       if (n.children.length > 3 || !/\S/.test(n.textContent || "")) continue;
       const r = n.getBoundingClientRect();
       if (r.width < 10 || r.height < 8 || r.height > 28 || r.width > cr.width * 1.8) continue;
@@ -983,7 +1177,6 @@
     // 帖子详情页整页不补(主帖 X 自己就显示阅读量,评论区也不加),只在时间线这类列表里补;没数(刚发出)的也不画
     const detail = /\/status\/\d+(\/(photo|video)\/\d+|\/analytics)?\/?$/.test(location.pathname);
     const listed = settings.enabled && !detail && info && info.views >= 1;
-    decorateHit(article, listed ? info : null);
     let host = null, ref = null;
     if (listed && pos === "header") { const slot = XD.timeSlot(article); if (slot && slot.parentElement) { host = slot.parentElement; ref = slot.nextSibling; } }
     else if (listed && pos === "bar") { const bar = XD.actionBar(article); if (bar && !bar.native) { host = bar.el; ref = host.lastElementChild; } }
@@ -1002,24 +1195,6 @@
   }
 
   // 低粉爆款:说的是"相对作者的粉丝数爆了",所以挂在粉丝数徽标里、紧跟「N 粉丝」,读帖子开头就能看到
-  function decorateHit(article, info) {
-    const un = XD.userName(article), rec = un && placed.get(un), badge = rec && rec.badge;
-    if (!badge) return;
-    const old = badge.querySelector(".fl-hit");
-    const author = info && settings.lowFanHit && users.get(info.author);
-    const hit = author ? P.lowFanHit(info, author.followers, Date.now()) : null;
-    if (!hit) { if (old) old.remove(); return; }
-    const text = `💎 低粉爆款 ${Math.floor(hit)}倍`;
-    if (old && old.textContent === text) return;
-    if (old) old.remove();
-    const el = document.createElement("span");
-    el.className = "fl-tag fl-hit";
-    el.textContent = text;
-    el.title = `作者 ${P.fmt(author.followers)} 粉,这条被看了 ${Number(info.views).toLocaleString()} 次,是粉丝数的 ${Math.floor(hit)} 倍`;
-    const main = badge.querySelector(".fl-main");
-    if (main) main.after(el); else badge.append(el);
-  }
-
   // ---------- 评论区:大 V 的回复高亮,低质量账号的回复可选淡化 ----------
   function markReplies(arts) {
     const m = location.pathname.match(/^\/[A-Za-z0-9_]{1,15}\/status\/(\d+)/);
@@ -1256,7 +1431,7 @@
     document.querySelectorAll(".fl-card-btn").forEach((n) => n.remove()); closeCard();
     document.querySelectorAll(".fl-ring, .fl-ring-badge, .fl-avx").forEach((r) => r.remove());
     document.documentElement.classList.remove("fl-hide-foreign");
-    document.querySelectorAll(".fl-flow, .fl-views").forEach((f) => f.remove());
+    document.querySelectorAll(".fl-flow, .fl-pot, .fl-views").forEach((f) => f.remove());
     document.querySelectorAll(".fl-line").forEach((l) => l.remove());
     document.querySelectorAll(".fl-badge").forEach((b) => b.remove());
     document.querySelectorAll(".fl-dim").forEach((c) => c.classList.remove("fl-dim"));
@@ -1297,9 +1472,11 @@
     if (!settings.enabled) { cleanup(); return; }
     const t0 = performance.now();
     perf.renders++;
+    applyHtml();
     const arts = nearArticles();
     // 先放流速标,再放粉丝徽标:头部放不下时,让粉丝徽标换行,流速标保留文字
     arts.forEach(decorateFlow);
+    arts.forEach(decoratePot);   // 潜力标挨着流速标,所以放在流速标之后
     for (const a of arts) { const un = XD.userName(a); if (un) decorateTweet(un); }
     arts.forEach(decorateAvatar);
     arts.forEach(decorateViews);
@@ -1322,7 +1499,7 @@
   // 只关心推文和用户行的变化。我们自己插入的东西、页面上无关区域的变动(计时器、悬停、视频进度……)一律忽略。
   const REL = 'article, li, h1, [data-testid="cellInnerDiv"], [data-testid="UserCell"], [data-testid="UserName"]';
   function isOurs(n) { return n.nodeType === 1 && (n.id === "fl-tip" || n.id === "fl-hud" || n.id === "fl-card-modal" || (typeof n.className === "string" && n.className.includes("fl-"))); }
-  const OURS_SEL = ".fl-badge, .fl-views, .fl-rev-btn, #fl-fans-modal, .fl-flow, .fl-ring, .fl-ring-badge, .fl-line, .fl-avx, .fl-card-btn, #fl-card-modal, #fl-tip, #fl-hud";   // 明确的类名选择器,比 [class*="fl-"] 快得多
+  const OURS_SEL = ".fl-badge, .fl-views, .fl-rev-btn, #fl-fans-modal, .fl-flow, .fl-pot, .fl-ring, .fl-ring-badge, .fl-line, .fl-avx, .fl-card-btn, #fl-card-modal, #fl-tip, #fl-hud";   // 明确的类名选择器,比 [class*="fl-"] 快得多
   new MutationObserver((muts) => {
     const t0 = performance.now();
     try { onMutations(muts); } finally { perf.mutMs += performance.now() - t0; perf.mutCalls++; }

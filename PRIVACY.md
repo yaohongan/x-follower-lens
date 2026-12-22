@@ -36,6 +36,7 @@
 ### 权限说明
 - `storage`:保存上述设置和历史记录。
 - 在 `x.com` / `twitter.com` 运行的内容脚本:读取页面数据并显示徽标。
+- `scripting` 与 x.com / twitter.com / pro.x.com 的主机权限:扩展刷新或更新后,把新版本脚本装进你已经打开的 X 页面,不用手动刷新。只用于这一件事,只装扩展安装包里自带的脚本。
 - 后台脚本(service worker):「每天自动更新」开启时,代为打开和关闭上述两个 X 页面。不使用 `tabs` 等额外权限。
 
 ### 联系方式
@@ -53,6 +54,6 @@
 
 **What it does not do.** It sends no data to any server and contains no analytics, ads, or trackers. It reads data the page already receives and makes no data requests of its own, with two exceptions: creating an account card loads that account's avatar image from X, and the daily auto-update (on by default, can be turned off) opens your X rewards and analytics pages in the background and closes them when read. It does not read passwords, direct messages, cookies, or credentials. It uses no remotely hosted code.
 
-**Permissions.** `storage` (settings and history), `alarms` (the daily auto-update) and content scripts on `x.com` / `twitter.com` / `pro.x.com`.
+**Permissions.** `storage` (settings and history), `alarms` (the daily auto-update), content scripts on `x.com` / `twitter.com` / `pro.x.com`, and `scripting` plus host access to those same three sites, used only to load the extension's own bundled scripts into already-open X tabs after an install or update.
 
 **Contact.** Open an issue at https://github.com/yaohongan/x-follower-lens/issues
