@@ -31,7 +31,7 @@ def page(body): return ('<!doctype html><html><body style="margin:20px"><nav ari
 ok=True
 def check(n,c,e=""):
     global ok; ok&=bool(c); print(("PASS " if c else "FAIL ")+n,"" if c else e)
-Q="""[...document.querySelectorAll('main > article')].map(a=>({views:[...a.querySelectorAll('.fl-views')].map(e=>e.innerText.trim()),flow:[...a.querySelectorAll('.fl-flow')].map(e=>e.innerText.trim())}))"""
+Q="""[...document.querySelectorAll('main > article')].map(a=>({hit:[...a.querySelectorAll('.fl-badge .fl-hit')].map(e=>e.textContent),views:[...a.querySelectorAll('.fl-views')].map(e=>e.innerText.trim()),flow:[...a.querySelectorAll('.fl-flow')].map(e=>e.innerText.trim())}))"""
 with sync_playwright() as p:
     ctx=p.chromium.launch_persistent_context(tempfile.mkdtemp(),executable_path=EXE,headless=True,args=[f"--disable-extensions-except={EXT}",f"--load-extension={EXT}"],viewport={"width":900,"height":800})
     ctx.route("https://api.x.com/graphql/**",lambda r:r.fulfill(status=200,content_type="application/json",headers={"access-control-allow-origin":"https://x.com"},body=data))
@@ -41,7 +41,7 @@ with sync_playwright() as p:
     s=run("/home",TL); print(s)
     check("时间线引用帖:阅读量是自己的 1320,不是原帖的 3.2万",s[0]["views"]==["1320"] or s[0]["views"]==["1,320"],s[0])
     check("时间线引用帖,自己那条还没数:宁可不显示,也不拿原帖的顶",s[1]["views"]==[] and s[1]["flow"]==[],s[1])
-    check("低粉爆款:3000 粉、3.16 万次 → 标 💎10倍;1320 次的不标",len(s[2]["views"])==1 and "💎10倍" in s[2]["views"][0] and "💎" not in s[0]["views"][0],s)
+    check("低粉爆款:3000 粉、3.16 万次 → 粉丝徽标里标 10倍(操作栏不标);1320 次的不标",s[2]["hit"]==["💎 低粉爆款 10倍"] and "💎" not in s[2]["views"][0] and s[0]["hit"]==[],s)
     d=run("/meme/status/51",DT); print(d)
     check("详情页:主帖和回复都不显示我们的阅读量",d[0]["views"]==[] and d[1]["views"]==[],d)
     check("详情页引用帖:流速按自己的 1320 算(约 22/分),不是原帖的 500+/分",len(d[0]["flow"])==1 and "22" in d[0]["flow"][0],d[0])

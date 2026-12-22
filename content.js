@@ -983,27 +983,41 @@
     // 帖子详情页整页不补(主帖 X 自己就显示阅读量,评论区也不加),只在时间线这类列表里补;没数(刚发出)的也不画
     const detail = /\/status\/\d+(\/(photo|video)\/\d+|\/analytics)?\/?$/.test(location.pathname);
     const listed = settings.enabled && !detail && info && info.views >= 1;
-    const wantViews = listed && (pos === "bar" || pos === "header");
-    // 低粉爆款:跟阅读量同一格;阅读量关掉时也单独标在操作栏
-    const author = listed && settings.lowFanHit && users.get(info.author);
-    const hit = author ? P.lowFanHit(info, author.followers, Date.now()) : null;
+    decorateHit(article, listed ? info : null);
     let host = null, ref = null;
-    if (wantViews && pos === "header") { const slot = XD.timeSlot(article); if (slot && slot.parentElement) { host = slot.parentElement; ref = slot.nextSibling; } }
-    else if (wantViews || hit) { const bar = XD.actionBar(article); if (bar && (hit || !bar.native)) { host = bar.el; ref = host.lastElementChild; } }
+    if (listed && pos === "header") { const slot = XD.timeSlot(article); if (slot && slot.parentElement) { host = slot.parentElement; ref = slot.nextSibling; } }
+    else if (listed && pos === "bar") { const bar = XD.actionBar(article); if (bar && !bar.native) { host = bar.el; ref = host.lastElementChild; } }
     if (!host) { if (old) old.remove(); return; }
-    const showViews = wantViews && !(pos === "bar" && XD.actionBar(article)?.native);   // 旧版页面 X 自己有阅读量,只标爆款
-    const text = showViews ? P.fmt(info.views) : "";
-    const times = hit ? Math.floor(hit) + "倍" : "";
-    const sig = pos + "|" + text + "|" + times;
+    const text = P.fmt(info.views);
+    const sig = pos + "|" + text;
     if (old && old.isConnected && old.dataset.flSig === sig && old.parentElement === host) return;
     if (old) old.remove();
     const el = document.createElement("span");
-    el.className = "fl-views " + (host.getAttribute("role") === "group" ? "bar" : "header");
+    el.className = "fl-views " + pos;
     el.dataset.flSig = sig;
-    el.title = "阅读量 " + Number(info.views).toLocaleString() + (hit ? `\n低粉爆款:作者 ${P.fmt(author.followers)} 粉,这条被看的次数是粉丝数的 ${times}` : "");
-    if (showViews) { el.innerHTML = EYE + "<i></i>"; el.lastChild.textContent = text; }
-    if (hit) { const b = document.createElement("b"); b.className = "fl-hit"; b.textContent = "💎" + times; el.append(b); }
+    el.title = "阅读量 " + Number(info.views).toLocaleString();
+    el.innerHTML = EYE + "<i></i>";
+    el.lastChild.textContent = text;
     host.insertBefore(el, ref && ref.parentNode === host ? ref : null);
+  }
+
+  // 低粉爆款:说的是"相对作者的粉丝数爆了",所以挂在粉丝数徽标里、紧跟「N 粉丝」,读帖子开头就能看到
+  function decorateHit(article, info) {
+    const un = XD.userName(article), rec = un && placed.get(un), badge = rec && rec.badge;
+    if (!badge) return;
+    const old = badge.querySelector(".fl-hit");
+    const author = info && settings.lowFanHit && users.get(info.author);
+    const hit = author ? P.lowFanHit(info, author.followers, Date.now()) : null;
+    if (!hit) { if (old) old.remove(); return; }
+    const text = `💎 低粉爆款 ${Math.floor(hit)}倍`;
+    if (old && old.textContent === text) return;
+    if (old) old.remove();
+    const el = document.createElement("span");
+    el.className = "fl-tag fl-hit";
+    el.textContent = text;
+    el.title = `作者 ${P.fmt(author.followers)} 粉,这条被看了 ${Number(info.views).toLocaleString()} 次,是粉丝数的 ${Math.floor(hit)} 倍`;
+    const main = badge.querySelector(".fl-main");
+    if (main) main.after(el); else badge.append(el);
   }
 
   // ---------- 评论区:大 V 的回复高亮,低质量账号的回复可选淡化 ----------
