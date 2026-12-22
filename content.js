@@ -907,9 +907,10 @@
     return 0;
   }
   function markForeign(container) {
-    const k = +container.dataset.flPillChk || 0;
-    if (k >= 8) return;   // 别人的东西可能晚一点才出现:前几次渲染里都看一眼,之后不再量
-    container.dataset.flPillChk = String(k + 1);
+    const k = +container.dataset.flPillChk || 0, now = Date.now();
+    // 别人的牌子可能晚几秒才出现(XHunt 的名次牌先是个「加载中」的小点,过会儿才变成数字):前 30 次里每 1.5 秒量一次,之后不再量
+    if (k >= 30 || now - (+container.dataset.flPillAt || 0) < 1500) return;
+    container.dataset.flPillChk = String(k + 1); container.dataset.flPillAt = String(now);
     const cut = foreignBadge(container);
     if (cut) { container.dataset.flPill = "1"; container.style.setProperty("--fl-cut", cut + "px"); }
     else { delete container.dataset.flPill; container.style.removeProperty("--fl-cut"); }
