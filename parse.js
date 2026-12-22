@@ -437,8 +437,8 @@
     return m >= 1000 ? (m / 1000).toFixed(m >= 10000 ? 0 : 1).replace(/\.0$/, "") + "k" : m >= 10 ? String(Math.round(m)) : m >= 1 ? m.toFixed(1).replace(/\.0$/, "") : "<1";
   }
 
-  // 低粉爆款:作者 ≤5000 粉、发出 48 小时内、被看 ≥1 万次且 ≥ 粉丝数的 5 倍。返回倍数,不是就返回 null
-  const HIT = { maxFollowers: 5000, minViews: 10000, minTimes: 5, maxAgeH: 48 };
+  // 低粉爆款:作者 ≤5000 粉、发出 7 天内、被看 ≥1 万次且 ≥ 粉丝数的 5 倍。返回倍数,不是就返回 null
+  const HIT = { maxFollowers: 5000, minViews: 10000, minTimes: 5, maxAgeH: 168 };
   function lowFanHit(t, followers, now) {
     if (!t || !t.createdAt || !(followers >= 1) || followers > HIT.maxFollowers || !(t.views >= HIT.minViews)) return null;
     const ageH = (now - new Date(t.createdAt).getTime()) / 3600e3;

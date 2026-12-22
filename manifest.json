@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "粉丝透镜 Follower Lens",
-  "version": "0.38.8",
+  "version": "0.38.9",
   "description": "在 X 里显示推文流速、头像流速环、账号状态和内容方向标签;能分析推文表现、预估原创奖励收益,还能一键生成账号名片;同时显示粉丝数和质量标签,并把 X 隐藏的阅读量补回时间线。",
   "homepage_url": "https://github.com/yaohongan/x-follower-lens",
   "minimum_chrome_version": "111",

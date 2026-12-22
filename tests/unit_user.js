@@ -7,13 +7,14 @@ assert.strictEqual(rd({ created_at: "Mon Jan 01 00:00:00 +0000 2016" }).createdA
 assert.strictEqual(rd({}).createdAt, null, "两种都没有:null,不是 1970 年");
 console.log("PASS unit_user");
 
-// 低粉爆款:5000 粉以内、48 小时内、≥1 万次且 ≥ 粉丝数 5 倍
+// 低粉爆款:5000 粉以内、7 天内、≥1 万次且 ≥ 粉丝数 5 倍
 const now = Date.parse("2026-12-22T12:00:00Z"), at = (h) => new Date(now - h * 3600e3).toISOString();
 const hit = (views, f, h) => P.lowFanHit({ views, createdAt: at(h) }, f, now);
 assert.strictEqual(hit(31600, 3000, 5) > 10, true);
 assert.strictEqual(hit(9999, 100, 5), null, "不到 1 万次");
 assert.strictEqual(hit(20000, 4500, 5), null, "不到 5 倍");
 assert.strictEqual(hit(500000, 6000, 5), null, "超过 5000 粉");
-assert.strictEqual(hit(31600, 3000, 60), null, "超过 48 小时");
+assert.strictEqual(hit(31600, 3000, 170), null, "超过 7 天");
 assert.strictEqual(hit(31600, undefined, 5), null, "不知道粉丝数");
+assert.strictEqual(Math.floor(hit(121000, 1643, 72)), 73, "三天前爆的也要标");
 console.log("PASS unit lowFanHit");
