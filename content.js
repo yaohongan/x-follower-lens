@@ -570,14 +570,16 @@
 
   // ----- 推文流速:放在底部操作栏"浏览量"那一格的空位里,不占挤满的头部 -----
   function tweetIdOf(article) {
-    // 推文自己的编号:优先取"发布时间"那条链接(里面有 <time>)。引用推文卡片里也有 /status/ 链接,而且在详情页上排在时间链接前面,
-    // 取到它就会拿被引用那条推文的浏览量和时间来算,10 次浏览的推文被标成"喷发"。所以引用卡片里的链接一律跳过。
-    const own = XD.ownStatusId(article);   // 新版:名字区里的那条 /status/ 链接就是这条推文自己的(引用卡片在正文里,不会混进来)
-    if (own && tweetInfo.has(own)) return own;
-    const inQuote = (a) => !!a.closest('[data-testid="quoteTweet"]');
-    const idOf = (a) => { const m = a.getAttribute("href").match(/\/status\/(\d+)/); return m && tweetInfo.has(m[1]) ? m[1] : null; };
-    for (const a of article.querySelectorAll('a[href*="/status/"]')) { if (inQuote(a) || !a.querySelector("time")) continue; const id = idOf(a); if (id) return id; }
-    for (const a of article.querySelectorAll('a[href*="/status/"]')) { if (inQuote(a)) continue; const id = idOf(a); if (id) return id; }
+    // 推文自己的编号。认出了自己是哪条,就只用自己的数:接口里还没它的数据就什么都不显示,
+    // 绝不退而去抓页面上别的 /status/ 链接(引用卡片里原帖的),不然 1320 次浏览的引用帖会标成原帖的 3 万
+    const own = XD.ownStatusId(article);
+    if (own) return tweetInfo.has(own) ? own : null;
+    // 下面只给旧版页面兜底(发布时间链接里有 <time>)
+    for (const a of article.querySelectorAll('a[href*="/status/"]')) {
+      if (XD.inQuote(a) || !a.querySelector("time")) continue;
+      const m = a.getAttribute("href").match(/\/status\/(\d+)/);
+      if (m) return tweetInfo.has(m[1]) ? m[1] : null;
+    }
     return null;
   }
 
@@ -978,9 +980,9 @@
     const pos = settings.viewsPos;
     const id = tweetIdOf(article);
     const info = id && tweetInfo.get(id);
-    const m = location.pathname.match(/\/status\/(\d+)/);
-    // 详情页上 X 自己还显示阅读量,不重复;没数(刚发出)的也不画
-    const want = settings.enabled && (pos === "bar" || pos === "header") && info && info.views >= 1 && !(m && m[1] === id);
+    // 帖子详情页整页不补(主帖 X 自己就显示阅读量,评论区也不加),只在时间线这类列表里补;没数(刚发出)的也不画
+    const detail = /\/status\/\d+(\/(photo|video)\/\d+|\/analytics)?\/?$/.test(location.pathname);
+    const want = settings.enabled && (pos === "bar" || pos === "header") && !detail && info && info.views >= 1;
     let host = null, ref = null;
     if (want) {
       if (pos === "bar") { const bar = XD.actionBar(article); if (bar && !bar.native) { host = bar.el; ref = host.lastElementChild; } }

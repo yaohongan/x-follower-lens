@@ -80,12 +80,22 @@
     if (found) unCache.set(article, found);
     return found;
   }
-  // 这条推文自己的编号:名字区里的那条 /status/ 链接(发布时间)。引用的推文在正文里,不在名字区里,所以不会拿错
+  // 引用卡片(被引用的那条推文)。里面的链接、编号都是别人的。旧版 quoteTweet;新版 embedded-tweet-frame
+  const inQuote = (el) => !!el.closest('[data-testid="quoteTweet"], [data-slot="embedded-tweet-frame"]');
+  // 这条推文自己的编号。时间线:名字区里的那条 /status/ 链接(发布时间)。
+  // 详情页:发布时间在正文和引用卡片下面,不在名字区里 → 找「卡片之外、地址正好是 /作者/status/编号(或后面带 /analytics)」的链接。认不出就返回 null,绝不猜
   function ownStatusId(article) {
     const un = userName(article);
     const a = un && un.querySelector('a[href*="/status/"]');
-    const m = a && /\/status\/(\d+)/.exec(a.getAttribute("href"));
-    return m ? m[1] : null;
+    const m = a && !inQuote(a) && /\/status\/(\d+)/.exec(a.getAttribute("href"));
+    if (m) return m[1];
+    const author = un && handleOf(un);
+    if (!author) return null;
+    for (const l of article.querySelectorAll('a[href*="/status/"]')) {
+      const p = /^\/([A-Za-z0-9_]{1,15})\/status\/(\d+)(\/analytics)?$/.exec(l.getAttribute("href"));
+      if (p && p[1].toLowerCase() === author && !inQuote(l) && l.closest("article") === article) return p[2];
+    }
+    return null;
   }
   // 头像:旧版 [data-testid^=UserAvatar-Container-];新版 = 指向 /用户名、里面是 profile_images 头像图的那条链接(取它外面那层,让光环有地方贴)
   function avatarOf(article) {
@@ -182,5 +192,5 @@
     return h1.parentElement;
   }
 
-  root.FollowerLensDom = { PROFILE_RE, RESERVED, handleLink, handleOf, cellHandle, primaryColumn, sidebarColumn, inSidebar, meHandle, isTweet, tweets, userName, actionBar, timeSlot, ownStatusId, avatarOf, avatarFor, userCells, cellAnchor, bigAvatarLink, profileAct, profileName };
+  root.FollowerLensDom = { PROFILE_RE, RESERVED, handleLink, handleOf, cellHandle, primaryColumn, sidebarColumn, inSidebar, meHandle, isTweet, tweets, userName, actionBar, timeSlot, inQuote, ownStatusId, avatarOf, avatarFor, userCells, cellAnchor, bigAvatarLink, profileAct, profileName };
 })(typeof window !== "undefined" ? window : globalThis);
