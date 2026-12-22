@@ -20,17 +20,6 @@
     if (relevant(text) || opOf(url) === "CreateTweet") window.postMessage({ source: SOURCE, body: text, op: opOf(url) }, "*");
   };
 
-  // 列表接口(粉丝 / 认证粉丝 / 正在关注)的限流信息:X 每 15 分钟只给 50 次。内容脚本靠它知道还剩几次、什么时候恢复,不会把额度烧光。
-  // 只传四个数字(上限、剩余、恢复时间、状态码)
-  const isListOp = (url) => /\/graphql\/[^/]+\/(?:BlueVerifiedFollowers|Followers|Following)(?:Query)?(?:\?|$)/i.test(url);
-  const emitRl = (url, status, hdr) => {
-    try {
-      const rem = hdr("x-rate-limit-remaining");
-      if (rem === null || rem === undefined) return;
-      window.postMessage({ source: SOURCE, rl: { op: opOf(url), status, limit: Number(hdr("x-rate-limit-limit")), remaining: Number(rem), reset: Number(hdr("x-rate-limit-reset")) } }, "*");
-    } catch (_) {}
-  };
-
   // 实验:只在「原创内容奖励」页和「账号分析」页上,把和曝光/奖励有关的响应原样发给内容脚本,存在本地,供排查(这两页用的是 X 的另一套接口)
   const onDiagPage = () => /^\/i\/(?:jf\/creators|account_analytics)/.test(location.pathname);
   const diagUrl = (url) => typeof url === "string" && (url.includes("/i/api/") || url.includes("api.x.com/")) && !/\.(?:png|jpe?g|gif|webp|css|js)(?:\?|$)/.test(url);
@@ -53,7 +42,6 @@
       if (onDiagPage() && diagUrl(url)) p.then((res) => { try { res.clone().text().then((t) => emitDiag(t, url, res.status)).catch(() => {}); } catch (_) {} }, () => {});
       if (wanted(url)) p.then((res) => {
         try { res.clone().text().then((t) => emit(t, url)).catch(() => {}); } catch (_) {}
-        if (isListOp(url)) emitRl(url, res.status, (k) => res.headers.get(k));
       }, () => {});
     } catch (_) {}
     return p;
@@ -66,7 +54,6 @@
     if (wanted(url)) {
       this.addEventListener("load", () => {
         try { emit(this.responseText, url); } catch (_) {}
-        if (isListOp(url)) emitRl(url, this.status, (k) => this.getResponseHeader(k));
       });
     }
     return origOpen.call(this, method, url, ...rest);

@@ -6,6 +6,7 @@
   const SETTINGS_KEY = "fl_settings";
   const HIST_KEY = "fl_hist";
   const DOM_KEY = "fl_dom";
+  const USERS_KEY = "fl_users", USERS_MAX = 2000;   // 见过的账号的几个公开数字(本地):X 刷新页面或不走接口时,靠它还能显示徽标
   const HIST_MAX_USERS = 3000;
   const HIST_MAX_POINTS = 24;
   const HIST_MIN_GAP = 6 * 3600e3;
@@ -27,6 +28,10 @@
   let settingsVer = 0;
   const domScores = new Map();   // handle -> { n: 命中总数, ts: 最后更新时间, s: { 方向key: 命中的推文条数 } }
   let domDirty = false;
+  const userTs = new Map();     // handle -> 最后一次见到的时间(超过上限时丢最旧的)
+  let usersDirty = false;
+  let lastDataAt = 0;           // 这个页面最近一次从 X 的数据里解析出用户/推文的时间(给弹窗的「运行状态」用)
+  const loadTs = Date.now();
   let histDirty = false;
   let msgCount = 0;
   const pending = [];           // 设置读完之前收到的数据包
@@ -40,8 +45,16 @@
     // 会白白占主线程几百毫秒(量过:大库比空库首个徽标晚 ~280ms),而绝大多数页面根本用不到。
     // 所以:粉丝/关注库只在粉丝/关注页(或第一次需要时)才读;历史等页面空闲时再读。
     // v0.30 起:粉丝/关注库和粉丝数历史放在扩展自己的 IndexedDB(后台脚本管),按需按条读写,不再整份进出 chrome.storage
-    storage.get([SETTINGS_KEY, DOM_KEY], (res) => {
+    storage.get([SETTINGS_KEY, DOM_KEY, USERS_KEY], (res) => {
       settings = P.mergeSettings(res && res[SETTINGS_KEY]);
+      // 用上次见到的数据垫底(只补页面上还没拿到新数据的账号;新数据一到就覆盖)
+      const su = (res && res[USERS_KEY]) || {};
+      for (const h in su) {
+        const r = su[h];
+        if (!Array.isArray(r) || users.has(h)) continue;
+        users.set(h, { handle: h, name: r[4] || "", bio: "", followers: r[0], following: r[1], tweets: null, createdAt: r[2] ? new Date(r[2]).toISOString() : null, avatar: "", followedBy: !!(r[3] & 1), iFollow: !!(r[3] & 2), st: r[5] || null, stale: true });
+        userTs.set(h, r[6] || 0);
+      }
       const saved = (res && res[DOM_KEY]) || {};
       for (const h in saved) domScores.set(h, { ts: saved[h][0], s: saved[h][1], n: Object.values(saved[h][1]).reduce((a, b) => a + b, 0) });
       applyDebug(); applyHtml();
@@ -49,7 +62,7 @@
     });
     chrome.storage.onChanged.addListener((changes, area) => {
       if (area !== "local") return;
-      if (changes.fl_cleared) { histPending.clear(); histSent.clear(); histCache.clear(); scheduleRender(); }  // 弹窗里清除了记录
+      if (changes.fl_cleared) { histPending.clear(); histSent.clear(); histCache.clear(); users.clear(); userTs.clear(); usersDirty = false; scheduleRender(); }  // 弹窗里清除了记录
       if (changes[DOM_KEY] && changes[DOM_KEY].newValue === undefined) { domScores.clear(); scheduleRender(); }
       if (!changes[SETTINGS_KEY]) return;
       settings = P.mergeSettings(changes[SETTINGS_KEY].newValue);
@@ -170,6 +183,16 @@
       for (const [h, v] of rows) obj[h] = [v.ts, v.s];
       out[DOM_KEY] = obj;
     }
+    if (usersDirty) {
+      usersDirty = false;
+      const rows = [...userTs.entries()].sort((a, b) => b[1] - a[1]).slice(0, USERS_MAX);
+      const obj = {};
+      for (const [h, ts] of rows) {
+        const u = users.get(h);
+        if (u && u.followers !== undefined) obj[h] = [u.followers, u.following, u.createdAt ? new Date(u.createdAt).getTime() || 0 : 0, (u.followedBy ? 1 : 0) | (u.iFollow ? 2 : 0), String(u.name || "").slice(0, 30), u.st || 0, ts];
+      }
+      out[USERS_KEY] = obj;
+    }
     // 每个键单独存:chrome.storage 有总量上限(约 10MB),一个键存不进去不能连累其它键(比如历史记录)
     if (storage) for (const k of Object.keys(out)) { try { storage.set({ [k]: out[k] }, () => void chrome.runtime.lastError); } catch (_) {} }
     if (histDirty) scheduleSave();   // 历史还没到保存时间:过会儿再来
@@ -181,7 +204,7 @@
   }
   function flushSave() {
     if (saveTimer) { clearTimeout(saveTimer); doSave(true); }
-    else if (histDirty) doSave(true);
+    else if (histDirty || usersDirty) doSave(true);
   }
   document.addEventListener("visibilitychange", () => { if (document.hidden) flushSave(); });
   window.addEventListener("pagehide", flushSave);
@@ -207,7 +230,6 @@
   window.addEventListener("message", (e) => {
     if (e.source !== window || !e.data || e.data.source !== "follower-lens") return;
     msgCount++;
-    if (e.data.rl) return;   // 列表限流信息:自动加载整份列表已删除,不再使用
     if (e.data.dx) { noteDx(e.data.dx); return; }
     if (e.data.ao) { noteAO(e.data.ao); return; }
     if (!settings) { pending.push({ body: e.data.body, op: e.data.op }); return; }
@@ -345,12 +367,13 @@
     try { json = JSON.parse(body); } catch (_) { return; }
     const { users: us, tweets } = P.extract(json);
     const now = Date.now();
+    if (us.length || tweets.length) lastDataAt = now;
     if (op === "CreateTweet") noteMyTweet(json);
-    if (op === "NotificationsTimeline") captureNotifs(json);
     for (const u of us) {
       const prev = users.get(u.handle);
       if (prev && !u.createdAt && prev.createdAt) u.createdAt = prev.createdAt;   // 时间线里的用户数据不带注册时间,别把个人主页上拿到的覆盖掉
       users.set(u.handle, u);
+      userTs.set(u.handle, now); usersDirty = true;
       recordHistory(u, now);
     }
     for (const t of tweets) {
@@ -382,7 +405,7 @@
       s.interactions += t.interactions;
       stats.set(t.author, s);
     }
-    if (histDirty || domDirty) scheduleSave();
+    if (histDirty || domDirty || usersDirty) scheduleSave();
     pruneMemory();
   }
 
@@ -395,71 +418,6 @@
     if (tweetSeen.size > 60000) tweetSeen.clear();
     cap(authorTweets, 5000, 4000);
     for (const ai of authorTweets.values()) cap(ai, 600, 400);
-  }
-
-  // ---------- 新粉丝提醒:通知页里"谁关注了你" ----------
-  // 通知接口里每条通知带 notification_icon:person_icon = 有人关注了你(heart_icon 是点赞,retweet_icon 是转发)。
-  // 这里只记"关注了你的人"的用户名;粉丝数、标签用已有的用户数据(同一个接口响应里本来就带着)
-  const newFollowers = new Set();
-  const PERSON_SIGS = ["M17.863 13.44", "M12 13a8 8 0 0 1"];   // 通知里"关注"图标(小人)的路径开头(旧版、2026-12 改版后各一种)
-  function captureNotifs(json) {
-    const stack = [json];
-    while (stack.length) {
-      const o = stack.pop();
-      if (!o || typeof o !== "object") continue;
-      if ((o.notification_icon === "person_icon" || o.icon === "person_icon") && o.template && Array.isArray(o.template.from_users)) {   // 改版后字段叫 icon,用户在 id_results 里
-        for (const fu of o.template.from_users) {
-          const r = fu && ((fu.user_results && fu.user_results.result) || (fu.id_results && fu.id_results.result));
-          const h = r && ((r.core && r.core.screen_name) || (r.legacy && r.legacy.screen_name));
-          if (h) newFollowers.add(String(h).toLowerCase());
-        }
-        continue;
-      }
-      for (const k in o) { const v = o[k]; if (v && typeof v === "object") stack.push(v); }
-    }
-  }
-  function markNotifs() {
-    const on = settings.notifyMark && settings.enabled && /^\/notifications/.test(location.pathname);
-    const line = Number(settings.notifyLine) > 0 ? Number(settings.notifyLine) : 10000;
-    const nodes = XD.notificationArticles();
-    // 同一个人先关注了你、又点了赞,那条点赞通知里也有他:用通知左边的图标区分(关注 = 小人图标,不依赖界面语言)。
-    // X 哪天换了图标,页面上一个"小人图标"都找不到时,退回只按用户名匹配
-    const sigOf = (a) => { const p = a.querySelector("svg path"); const d = p && p.getAttribute("d"); return d && PERSON_SIGS.some((x) => d.startsWith(x)) ? "P" : ""; };
-    const anyPerson = nodes.some((a) => sigOf(a) === "P");
-    for (const a of nodes) {
-      let matched = [];
-      if (on && newFollowers.size && (sigOf(a) === "P" || !anyPerson)) {
-        const seen = new Set();
-        for (const l of a.querySelectorAll('a[href^="/"]')) {
-          const m = l.getAttribute("href").match(/^\/([A-Za-z0-9_]{1,15})$/);
-          const h = m && m[1].toLowerCase();
-          if (h && !seen.has(h) && newFollowers.has(h) && users.has(h)) { seen.add(h); matched.push(h); }
-        }
-        matched.sort((x, y) => users.get(y).followers - users.get(x).followers);
-      }
-      const sig = matched.length ? matched.map((h) => h + ":" + users.get(h).followers).join(",") + "|" + line + "|" + settingsVer : "";
-      const next = a.nextElementSibling, old = next && next.classList && next.classList.contains("fl-notif-row") ? next : null;   // 放在通知(article)下面一行,不去动 X 自己的版式
-      if (!matched.length) { if (old) old.remove(); a.classList.remove("fl-notif-vip"); delete a.dataset.flN; continue; }
-      if (old && a.dataset.flN === sig) continue;
-      if (old) old.remove();
-      const row = document.createElement("div"); row.className = "fl-notif-row";
-      let vip = false;
-      for (const h of matched.slice(0, 3)) {
-        const u = users.get(h), big = u.followers >= line;
-        vip = vip || big;
-        const item = document.createElement("span"); item.className = "fl-notif-item" + (big ? " big" : "");
-        const name = document.createElement("b"); name.textContent = (big ? "⭐ " : "") + "@" + h;
-        item.append(name);
-        const built = buildBadge(h, false);
-        if (built) item.append(built.wrap);
-        row.append(item);
-      }
-      if (matched.length > 3) { const more = document.createElement("span"); more.className = "fl-notif-more"; more.textContent = `…还有 ${matched.length - 3} 位`; row.append(more); }
-      row.classList.toggle("vip", vip);
-      a.insertAdjacentElement("afterend", row);
-      a.classList.toggle("fl-notif-vip", vip);
-      a.dataset.flN = sig;
-    }
   }
 
   // ---------- 渲染 ----------
@@ -1250,8 +1208,7 @@
     document.querySelectorAll(".fl-badge").forEach((b) => b.remove());
     document.querySelectorAll(".fl-dim").forEach((c) => c.classList.remove("fl-dim"));
     document.querySelectorAll(".fl-vip, .fl-dimreply").forEach((c) => c.classList.remove("fl-vip", "fl-dimreply"));
-    document.querySelectorAll(".fl-rev-btn, .fl-notif-row").forEach((n) => n.remove()); closeFans();
-    document.querySelectorAll(".fl-notif-vip").forEach((c) => c.classList.remove("fl-notif-vip"));
+    document.querySelectorAll(".fl-rev-btn").forEach((n) => n.remove()); closeFans();
   }
 
   // 只给"屏幕附近"的推文做装饰。X 的时间线会把远处的推文也留在页面里,用户根本看不到,给它们加特效纯属浪费。
@@ -1296,7 +1253,6 @@
     arts.forEach(decorateRadar);
     XD.userCells().forEach((cell) => decorateCell(cell, XD.cellAnchor(cell)));
     markReplies(arts);
-    markNotifs();
     ensureCardBtn();
     ensureReviewBtn();
     updateHud();
@@ -1312,7 +1268,7 @@
   // 只关心推文和用户行的变化。我们自己插入的东西、页面上无关区域的变动(计时器、悬停、视频进度……)一律忽略。
   const REL = 'article, li, h1, [data-testid="cellInnerDiv"], [data-testid="UserCell"], [data-testid="UserName"]';
   function isOurs(n) { return n.nodeType === 1 && (n.id === "fl-tip" || n.id === "fl-hud" || n.id === "fl-card-modal" || (typeof n.className === "string" && n.className.includes("fl-"))); }
-  const OURS_SEL = ".fl-badge, .fl-notif-row, .fl-views, .fl-rev-btn, #fl-fans-modal, .fl-flow, .fl-ring, .fl-ring-badge, .fl-line, .fl-avx, .fl-card-btn, #fl-card-modal, #fl-tip, #fl-hud";   // 明确的类名选择器,比 [class*="fl-"] 快得多
+  const OURS_SEL = ".fl-badge, .fl-views, .fl-rev-btn, #fl-fans-modal, .fl-flow, .fl-ring, .fl-ring-badge, .fl-line, .fl-avx, .fl-card-btn, #fl-card-modal, #fl-tip, #fl-hud";   // 明确的类名选择器,比 [class*="fl-"] 快得多
   new MutationObserver((muts) => {
     const t0 = performance.now();
     try { onMutations(muts); } finally { perf.mutMs += performance.now() - t0; perf.mutCalls++; }
@@ -1333,6 +1289,24 @@
       if (hit) { scheduleRender(); return; }
     }
   }
+
+
+  // ---------- 运行状态:X 再改版时,别让插件静默坏掉 ----------
+  // 每 15 秒(页面可见、有推文时)记一笔:页面上有几条推文、能定位到头部的有几条、这个页面收到过几个数据包、最近一次抓到数据是什么时候。
+  // 弹窗的「运行状态」据此判断:是页面结构变了(推文找不到头部),还是接口数据变了(很久没抓到数据)
+  function healthTick() {
+    if (!storage || !settings || !settings.enabled || document.hidden) return;
+    const arts = XD.tweets();
+    const named = arts.filter((a) => XD.userName(a)).length;
+    storage.get(["fl_health"], (r) => {
+      const prev = (r && r.fl_health) || {};
+      const dataAt = Math.max(lastDataAt, prev.dataAt || 0);
+      if (!arts.length && dataAt === (prev.dataAt || 0)) return;   // 没推文的页面(通知、设置……)不覆盖上一次有意义的记录
+      try { storage.set({ fl_health: arts.length ? { t: Date.now(), arts: arts.length, named, msgs: msgCount, age: Date.now() - loadTs, dataAt, v: chrome.runtime.getManifest().version } : { ...prev, dataAt } }, () => void chrome.runtime.lastError); } catch (_) {}
+    });
+  }
+  setTimeout(healthTick, 4000);
+  setInterval(healthTick, 15000);
 
   // ---------- 调试条 ----------
   let hud = null;

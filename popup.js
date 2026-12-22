@@ -36,8 +36,6 @@
     document.querySelectorAll("input[data-tag]").forEach((el) => { el.checked = !!settings.tags[el.dataset.tag]; });
     const ta = $("customDomains");
     if (document.activeElement !== ta) ta.value = settings.customDomains || "";
-    const nl = $("notifyLine");
-    if (document.activeElement !== nl) nl.value = String(settings.notifyLine || 10000);
     const rr = $("rewardRate");
     if (document.activeElement !== rr) rr.value = settings.rewardRate === "" || settings.rewardRate == null ? "" : String(settings.rewardRate);
     $("panel").classList.toggle("off", !settings.enabled);
@@ -274,6 +272,23 @@ ${top.length ? `<table class="dtab"><thead><tr><th>回复了谁</th><th></th><th
     if (ch.fl_reward || ch.fl_daily) { if (refreshing) refreshing = 0; renderInsight(); }
   });
 
+
+  // ---- 运行状态:插件是否还认得出 X 的页面、还抓得到 X 的数据 ----
+  function ago(ms) { const m = Math.round(ms / 60000); return m < 1 ? "刚刚" : m < 60 ? m + " 分钟前" : m < 1440 ? Math.round(m / 60) + " 小时前" : Math.round(m / 1440) + " 天前"; }
+  function renderHealth() {
+    chrome.storage.local.get(["fl_health"], (r) => {
+      const h = r.fl_health, now = Date.now(), el = $("healthMsg"), sub = $("healthSub");
+      const set = (icon, msg, note) => { el.firstChild.nodeValue = icon + " " + msg; sub.textContent = note || ""; };
+      if (!h || !h.t || now - h.t > 30 * 60e3) { set("⚪", "最近没有打开带推文的 X 页面,没法检查", h && h.t ? "上次检查是 " + ago(now - h.t) : "打开 X 首页刷一会儿,这里就会有结果"); return; }
+      const ratio = h.arts ? h.named / h.arts : 1;
+      if (h.arts >= 2 && ratio < 0.6) { set("🔴", "页面结构识别异常:X 可能又改版了", `页面上有 ${h.arts} 条推文,只有 ${h.named} 条能定位到头部。徽标、流速标等会缺失,请把这行发给作者`); return; }
+      if (!h.dataAt || now - h.dataAt > 30 * 60e3) { set("🟠", h.dataAt ? "超过 30 分钟没抓到 X 的数据" : "还没抓到过 X 的数据", "如果你一直在刷时间线还是这样,说明 X 可能改了接口。直接刷新个人主页或详情页时 X 有时不走接口,从首页点进去就能抓到"); return; }
+      set("🟢", "运行正常", `页面结构识别 ${h.named}/${h.arts} 条推文 · 最近一次抓到数据:${ago(now - h.dataAt)}` + (h.msgs === 0 && h.age > 15000 ? " · 这个页面还没抓到数据(刷新页面时 X 有时不走接口,站内点进去即可)" : ""));
+    });
+  }
+  renderHealth();
+  chrome.storage.onChanged.addListener((ch, area) => { if (area === "local" && ch.fl_health) renderHealth(); });
+
   // ---- 弹窗打开耗时:记下来,方便排查「点了半天才出来」 ----
   const perf = { settings: 0, insight: 0 };
   function showPerf() {
@@ -306,15 +321,6 @@ ${top.length ? `<table class="dtab"><thead><tr><th>回复了谁</th><th></th><th
   });
 
   let taTimer = null;
-
-  $("notifyLine").addEventListener("input", (e) => {
-    clearTimeout(taTimer);
-    taTimer = setTimeout(() => {
-      const m = String(e.target.value).trim().match(/^([\d.]+)\s*(万|w)?$/i);
-      const n = m ? Number(m[1]) * (m[2] ? 10000 : 1) : NaN;
-      if (settings && n > 0) { settings.notifyLine = Math.round(n); save(); }
-    }, 400);
-  });
 
   $("radarMinFollowers").addEventListener("input", (e) => {
     clearTimeout(taTimer);
@@ -360,7 +366,7 @@ ${top.length ? `<table class="dtab"><thead><tr><th>回复了谁</th><th></th><th
   $("clearHist").addEventListener("click", () => {
     chrome.runtime.sendMessage({ type: "db-clear" }, () => {
       void chrome.runtime.lastError;
-      chrome.storage.local.remove([HIST_KEY, DOM_KEY, "fl_fans", "fl_follows", "fl_flowdiag", "fl_meta"], () => { chrome.storage.local.set({ fl_cleared: Date.now() }); renderInsight(); });   // 粉丝/关注列表统计也一起清掉;通知已打开的 X 页面清掉内存里的
+      chrome.storage.local.remove([HIST_KEY, DOM_KEY, "fl_users", "fl_health", "fl_fans", "fl_follows", "fl_flowdiag", "fl_meta"], () => { chrome.storage.local.set({ fl_cleared: Date.now() }); renderInsight(); });   // 粉丝/关注列表统计也一起清掉;通知已打开的 X 页面清掉内存里的
     });
   });
 })();

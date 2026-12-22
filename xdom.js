@@ -149,15 +149,6 @@
     return nameBlock;
   }
 
-  // ---- 通知 ----
-  function notificationArticles() {
-    const old = [...document.querySelectorAll('article[data-testid="notification"]')];
-    if (old.length) return old;
-    if (!/^\/notifications/.test(location.pathname)) return [];
-    const m = primaryColumn();
-    return m ? [...m.querySelectorAll("article")] : [];
-  }
-
   // ---- 个人主页 ----
   // 大头像链接(指向 /用户名/photo)。名片、复盘、粉丝构成三个图标要放在它右边那排按钮里
   const bigAvatarLink = () => q1(document, 'main a[href$="/photo"]:has(img)') || null;
@@ -191,5 +182,5 @@
     return h1.parentElement;
   }
 
-  root.FollowerLensDom = { PROFILE_RE, RESERVED, handleLink, handleOf, cellHandle, primaryColumn, sidebarColumn, inSidebar, meHandle, isTweet, tweets, userName, actionBar, timeSlot, ownStatusId, avatarOf, avatarFor, userCells, cellAnchor, notificationArticles, bigAvatarLink, profileAct, profileName };
+  root.FollowerLensDom = { PROFILE_RE, RESERVED, handleLink, handleOf, cellHandle, primaryColumn, sidebarColumn, inSidebar, meHandle, isTweet, tweets, userName, actionBar, timeSlot, ownStatusId, avatarOf, avatarFor, userCells, cellAnchor, bigAvatarLink, profileAct, profileName };
 })(typeof window !== "undefined" ? window : globalThis);
