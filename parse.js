@@ -132,60 +132,6 @@
     return { items, risk: items.reduce((m, i) => Math.max(m, i.level), 0) };
   }
 
-  // ---- 粉丝构成:按粉丝数分档 ----
-  const FANS_DEFAULT = [3000, 10000, 30000, 50000, 100000];
-  function parseFansLines(s) {
-    const a = String(s || "").split(/[,\s，、]+/).map((x) => Number(x.replace(/[万w]$/i, (m) => "0000"))).filter((x) => x > 0);
-    const u = [...new Set(a)].sort((x, y) => x - y);
-    return u.length ? u : FANS_DEFAULT;
-  }
-  function fmtLine(n) { return n >= 10000 ? String(n / 10000).replace(/\.0$/, "") + "万" : String(n); }
-  function fansBandNames(lines) {
-    const out = [`< ${fmtLine(lines[0])}`];
-    for (let i = 0; i < lines.length - 1; i++) out.push(`${fmtLine(lines[i])} – ${fmtLine(lines[i + 1])}`);
-    out.push(`≥ ${fmtLine(lines[lines.length - 1])}`);
-    return out;
-  }
-  // rows: [[followers, following, createdMs], ...]
-  function fansSummary(rows, lines, now) {
-    const counts = new Array(lines.length + 1).fill(0);
-    let farm = 0, fresh = 0;
-    for (const r of rows) {
-      let i = 0;
-      while (i < lines.length && r[0] >= lines[i]) i++;
-      counts[i]++;
-      const ratio = r[1] > 0 ? r[0] / r[1] : r[0] > 0 ? 99 : 1;
-      if (r[1] >= 1000 && ratio > 0.8 && ratio < 1.25 && r[0] < 5000) farm++;
-      if (r[2] && (now - r[2]) / 86400000 < 90) fresh++;
-    }
-    const n = rows.length;
-    const ge = (x) => rows.reduce((c, r) => c + (r[0] >= x ? 1 : 0), 0);
-    return { n, counts, names: fansBandNames(lines), farm, fresh, ge3k: ge(3000), ge10k: ge(10000), ge30k: ge(30000) };
-  }
-
-  // ---- 关注列表分析 ----
-  // rows: [[粉丝数, 关注数, 注册时间ms, 记录时间ms, 对方是否关注你(1/0)], ...]
-  const isFarmRow = (r) => { const ratio = r[1] > 0 ? r[0] / r[1] : r[0] > 0 ? 99 : 1; return r[1] >= 1000 && ratio > 0.8 && ratio < 1.25 && r[0] < 5000; };
-  const FOLLOW_FILTERS = {
-    all: { name: "全部", fn: () => true },
-    nofb: { name: "没关注你", fn: (r) => !r[4] },
-    farm: { name: "疑似互粉号", fn: isFarmRow },
-    fresh: { name: "新号(<90 天)", fn: (r, now) => !!r[2] && (now - r[2]) / 86400000 < 90 },
-    big: { name: "≥ 1 万粉", fn: (r) => r[0] >= 10000 },
-    small: { name: "< 100 粉", fn: (r) => r[0] < 100 },
-  };
-  function followsSummary(rows, now) {
-    const out = { n: rows.length };
-    for (const k in FOLLOW_FILTERS) out[k] = rows.reduce((c, r) => c + (FOLLOW_FILTERS[k].fn(r, now) ? 1 : 0), 0);
-    return out;
-  }
-  const FOLLOW_SORTS = {
-    fol: { name: "粉丝数 多→少", cmp: (a, b) => b[1][0] - a[1][0] },
-    folAsc: { name: "粉丝数 少→多", cmp: (a, b) => a[1][0] - b[1][0] },
-    ratio: { name: "粉丝/关注比 高→低", cmp: (a, b) => (b[1][0] / Math.max(1, b[1][1])) - (a[1][0] / Math.max(1, a[1][1])) },
-    recent: { name: "最近记录", cmp: (a, b) => b[1][3] - a[1][3] },
-  };
-
   // ---- 推文复盘 ----
   // items: [{ id, views, createdAt, inter, text }]。只算浏览量 ≥ 1 的
   const HOUR_BLOCKS = [["凌晨 0–6 点", 0, 6], ["上午 6–12 点", 6, 12], ["下午 12–18 点", 12, 18], ["晚上 18–24 点", 18, 24]];
@@ -863,7 +809,7 @@
     return { score, hot: score >= 4, ageMin, perMin, why };
   }
 
-  const api = { calibrationSample, priorPerVerified, RATE_REFS, payRate, autoUrgent, qualRatio, incomeForecast, snapshotForecast, forecastReview, PRIOR_PER_K, parseDateText, parseJoinedPage, payoutSummary, radarOf, encHist, decHist, parseCount, rewardSummary, rewardDayFor, autoNeed, parseOverviewDaily, rewardDaily, followerEta, FOLLOW_LADDER, pickDomains, tweetDomains, parseCustomDomains, DOMAINS, FLOW_TIERS, flowOf, trendOf, fmtRate, DEFAULTS, mergeSettings, extract, tags, tier, fmt, fmtRatio, ratioOf, engagementOf, shouldDim, deltaFrom, qualityScore, fmtPace, usualViews, statusOf, parseFansLines, fansBandNames, fansSummary, FOLLOW_FILTERS, FOLLOW_SORTS, followsSummary, tweetsSummary };
+  const api = { calibrationSample, priorPerVerified, RATE_REFS, payRate, autoUrgent, qualRatio, incomeForecast, snapshotForecast, forecastReview, PRIOR_PER_K, parseDateText, parseJoinedPage, payoutSummary, radarOf, encHist, decHist, parseCount, rewardSummary, rewardDayFor, autoNeed, parseOverviewDaily, rewardDaily, followerEta, FOLLOW_LADDER, pickDomains, tweetDomains, parseCustomDomains, DOMAINS, FLOW_TIERS, flowOf, trendOf, fmtRate, DEFAULTS, mergeSettings, extract, tags, tier, fmt, fmtRatio, ratioOf, engagementOf, shouldDim, deltaFrom, qualityScore, fmtPace, usualViews, statusOf, tweetsSummary };
   if (typeof module !== "undefined") module.exports = api;
   else root.FollowerLensParse = api;
 })(typeof window !== "undefined" ? window : globalThis);

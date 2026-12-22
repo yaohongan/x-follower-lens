@@ -30,7 +30,17 @@
   // ---- 从旧版 chrome.storage 搬过来(只搬一次;测试或旧版本又写进去的也会被搬走)----
   const LEGACY = ["fl_hist", "fl_fans", "fl_follows", "fl_meta"];
   let migP = null;
+  // 粉丝/关注库(v0.36 起已删除功能):把老用户留在 IndexedDB 里最多 5MB 的数据清掉
+  async function purgeLists() {
+    const d = await db();
+    const names = ["fans", "follows"].filter((n) => d.objectStoreNames.contains(n));
+    if (!names.length) return;
+    const t = d.transaction(names, "readwrite");
+    for (const n of names) t.objectStore(n).clear();
+    await done(t);
+  }
   function migrate() {
+    purgeLists().catch(() => {});
     if (migP) return migP;
     migP = new Promise((res) => chrome.storage.local.getBytesInUse(LEGACY, (n) => res(n || 0))).then((n) => {
       if (!n) return;
@@ -85,16 +95,6 @@
   async function histCount() { const d = await db(); return req(d.transaction("hist").objectStore("hist").count()); }
 
   // ---- 粉丝/关注库:每个账号一条 ----
-  async function listsGet(owner) {           // 给了 owner 就只取这一个账号那一条(页面只需要这一条);不给就全取
-    const d = await db(), out = { fans: {}, follows: {} };
-    for (const store of ["fans", "follows"]) {
-      const s = d.transaction(store).objectStore(store);
-      if (owner) { const v = await req(s.get(owner)); if (v) out[store][owner] = v; continue; }
-      const [keys, vals] = await Promise.all([req(s.getAllKeys()), req(s.getAll())]);
-      keys.forEach((k, i) => { out[store][k] = vals[i]; });
-    }
-    return out;
-  }
   async function listPut(store, owner, value) {
     const d = await db();
     const t = d.transaction(store, "readwrite"), s = t.objectStore(store);
@@ -143,7 +143,6 @@
   async function handle(m) {
     await migrate();
     switch (m.type) {
-      case "db-lists": return listsGet(m.owner);
       case "db-list-put": await listPut(m.store, m.owner, m.value); return true;
       case "db-list-del": await listDel(m.store, m.owner); return true;
       case "db-hist-append": if (Array.isArray(m.points) && m.points.length) await histAppend(m.points); return true;

@@ -62,6 +62,8 @@ with sync_playwright() as p:
     check("改成「头部时间旁」:阅读量跟在发布时间后面,操作栏里的没了",h and h["afterTime"] and not h["inGroup"] and h["n"]==1,h)
     pop.bring_to_front(); pop.click('input[data-key=viewsPos][value=off] + span'); pop.wait_for_timeout(300); pg.bring_to_front(); pg.wait_for_timeout(1500)
     check("选「不显示」:全部清除",pg.evaluate("document.querySelectorAll('.fl-views').length")==0)
+    ov=pg.evaluate("""[...document.querySelectorAll('article')].map(a=>{const l=a.querySelector('.fl-line'),v=a.querySelector('img');if(!l||!v)return null;const b=l.querySelector('.fl-badge').getBoundingClientRect(),r=v.getBoundingClientRect();return b.left>=r.right-1||b.top>=r.bottom})""")
+    check("新版结构:徽标行不被头像盖住",all(x for x in ov) and len(ov)>=1,ov)
     # ---- 运行状态:弹窗能看出「页面结构认得出 + 数据抓得到」----
     pg.wait_for_timeout(1500)
     pop.bring_to_front(); pop.reload(); pop.wait_for_timeout(800)

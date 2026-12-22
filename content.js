@@ -2,7 +2,6 @@
   const P = window.FollowerLensParse;
   // 节奏系数:只有自动化测试的假页面会在 <html> 上打 data-fl-test-fast 标记,把自动加载、定时保存的等待缩到十分之一;真实的 X 页面没有这个标记
   const PACE = () => (document.documentElement.hasAttribute("data-fl-test-fast") ? 0.1 : 1);
-  const PACE_LOAD = () => (document.documentElement.hasAttribute("data-fl-test-fast") ? 0.35 : 1);   // 自动加载的节奏(比定时保存略慢,让测试里「加载中」的遮罩来得及出现)
   const SETTINGS_KEY = "fl_settings";
   const HIST_KEY = "fl_hist";
   const DOM_KEY = "fl_dom";
@@ -522,6 +521,14 @@
     line.className = "fl-line";
     line.append(badge);
     row.after(line);
+    // 新版结构里头像是头部那一行的一部分(40px 高,头部行只有 20px),这一行从头像下面开始会被头像盖住一截:量一下,避开头像
+    try {
+      const art = un.closest("article"), av = art && XD.avatarOf(art);
+      if (av) {
+        const a = av.el.getBoundingClientRect(), l = line.getBoundingClientRect();
+        if (a.width > 0 && a.bottom > l.top + 1 && a.right > l.left && a.left < l.left + 40) line.style.marginLeft = Math.round(a.right - l.left + 12) + "px";
+      }
+    } catch (_) {}
     return line;
   }
 
