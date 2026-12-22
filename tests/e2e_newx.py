@@ -64,6 +64,13 @@ with sync_playwright() as p:
     check("选「不显示」:全部清除",pg.evaluate("document.querySelectorAll('.fl-views').length")==0)
     ov=pg.evaluate("""[...document.querySelectorAll('article')].map(a=>{const l=a.querySelector('.fl-line'),v=a.querySelector('img');if(!l||!v)return null;const b=l.querySelector('.fl-badge').getBoundingClientRect(),r=v.getBoundingClientRect();return b.left>=r.right-1||b.top>=r.bottom})""")
     check("新版结构:徽标行不被头像盖住",all(x for x in ov) and len(ov)>=1,ov)
+    # ---- 头像下沿有别人的名次牌(如其它插件的「4929」):环和小图标要让开,不盖住它 ----
+    pg.evaluate("""()=>{const r=document.querySelector('article .fl-ring');const c=r.parentElement;c.dataset.flPillChk='0';const h=c.parentElement;if(getComputedStyle(h).position==='static')h.style.position='relative';const p=document.createElement('div');p.id='fakepill';p.textContent='29.1k·4929';p.style.cssText='position:absolute;left:0;top:'+(c.offsetTop+c.offsetHeight-10)+'px;height:16px;padding:0 4px;font-size:11px;background:#fff;border:1px solid #888;z-index:2';h.appendChild(p);}""")
+    pg.mouse.wheel(0,5); pg.wait_for_timeout(1500); pg.mouse.wheel(0,-5); pg.wait_for_timeout(1500)
+    pl=pg.evaluate("""()=>{const r=document.querySelector('article .fl-ring');const c=r.parentElement;const z=(e)=>e&&getComputedStyle(e).zIndex;return {flag:c.dataset.flPill,ring:z(r),avx:z(c.querySelector('.fl-avx'))}}""")
+    nf=pg.evaluate("[...document.querySelectorAll('article .fl-ring')].slice(1).map(r=>r.parentElement.dataset.flPill||'')")
+    check("没有牌子的头像:不误判",all(x=="" for x in nf),nf)
+    check("头像下沿有别人的牌子:打上标记,环和小图标压到牌子下面(不遮挡)",pl["flag"]=="1" and pl["ring"]=="0" and pl["avx"]=="0",pl)
     # ---- 运行状态:弹窗能看出「页面结构认得出 + 数据抓得到」----
     pg.wait_for_timeout(1500)
     pop.bring_to_front(); pop.reload(); pop.wait_for_timeout(800)

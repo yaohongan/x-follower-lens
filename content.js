@@ -886,6 +886,30 @@
     }
   }
 
+  // 别的东西(X 自己的认证角标、其它插件加的「4929」名次牌之类)压在头像下沿时,我们的环和小图标要让开,别把它挡住:
+  // 找头像外面一层里,不是我们加的、有文字、又小又扁、和头像下半部重叠的元素。找到了就在头像上打个标,样式据此把环和小图标放到它下面、并把小图标挪到左上
+  function foreignBadge(container) {
+    const host = container.parentElement || container;
+    const cr = container.getBoundingClientRect();
+    if (!cr.width) return false;
+    const lowTop = cr.top + cr.height * 0.55;
+    for (const n of host.querySelectorAll("*")) {
+      if (n === container || n.contains(container)) continue;
+      if (n.closest(".fl-ring, .fl-avx, .fl-ring-badge, .fl-flow, .fl-badge, .fl-line")) continue;
+      if (n.children.length > 3 || !/\S/.test(n.textContent || "")) continue;
+      const r = n.getBoundingClientRect();
+      if (r.width < 10 || r.height < 8 || r.height > 28 || r.width > cr.width * 1.8) continue;
+      if (r.bottom >= lowTop && r.top <= cr.bottom + 6 && r.right > cr.left && r.left < cr.right) return true;
+    }
+    return false;
+  }
+  function markForeign(container) {
+    const k = +container.dataset.flPillChk || 0;
+    if (k >= 8) return;   // 别人的东西可能晚一点才出现:前几次渲染里都看一眼,之后不再量
+    container.dataset.flPillChk = String(k + 1);
+    if (foreignBadge(container)) container.dataset.flPill = "1"; else delete container.dataset.flPill;
+  }
+
   function decorateAvatar(article) {
     const av = XD.avatarOf(article);
     const container = av && av.el;
@@ -895,6 +919,7 @@
     const sig = `${want}|${settings.avatarSpin ? 1 : 0}`;
     const ring = container.querySelector(":scope > .fl-ring");
     if (want < 0) { if (ring) removeAvatarFx(container); return; }
+    markForeign(container);
     if (ring && ring.dataset.flTier === sig) {
       // 稳态快路径。只有"形状还没读到"的,在前几次渲染里补判一次(之后不再读样式)
       if (ring.dataset.flShape === "?" && (+ring.dataset.flChecks || 0) < 4) {

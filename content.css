@@ -222,6 +222,9 @@
 .fl-avx.ax3 .fl-orbit-i, .fl-avx.ax4 .fl-orbit-i { top: -10px; width: 18px; height: 18px; margin-left: -9px; font-size: 16px; line-height: 18px; }
 .fl-avx.spin .fl-orbit { transform: none; will-change: transform; animation: fl-spin var(--orb) linear infinite; }
 .fl-avx.spin .fl-orbit-i { transform: none; will-change: transform; animation: fl-spin var(--orb) linear infinite reverse; }
+/* 头像下沿有别人的牌子(名次牌、认证角标)时:环和小图标压在牌子下面,小图标静态位置挪到左上,不挡它 */
+[data-fl-pill] > .fl-ring, [data-fl-pill] > .fl-avx, [data-fl-pill] > .fl-ring-badge { z-index: 0; }
+[data-fl-pill] > .fl-avx.fl-avx:not(.ax3):not(.ax4) { --ang: 315deg; }
 /* 鼠标放上去:环轻轻脉冲一次(只一次) */
 [data-testid^="UserAvatar-Container-"]:hover > .fl-ring:not(.spin), article :hover > .fl-ring:not(.spin) { animation: fl-pulse 0.55s ease-out 1; }
 @keyframes fl-pulse { 0% { transform: scale(1); } 40% { transform: scale(1.12); } 100% { transform: scale(1); } }
