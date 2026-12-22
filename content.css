@@ -375,3 +375,4 @@ html.fl-size-xl .fl-flow { font-size: 17px; line-height: 24px; padding: 5px 14px
 .fl-views i { font-style: normal; }
 .fl-views.bar { padding: 0 6px; }
 .fl-views.header { margin-left: 6px; }
+.fl-views .fl-hit { margin-left: 4px; font-style: normal; font-weight: 700; color: #1d9bf0; white-space: nowrap; }

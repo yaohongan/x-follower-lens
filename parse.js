@@ -23,6 +23,7 @@
     replyDim: false,      // 评论区:疑似互粉号/低活跃号的回复淡化(默认关)
     reviewBtn: true,      // 个人主页上的"推文复盘"小图标
     viewsPos: "bar",      // 阅读量显示位置:bar 操作栏(默认,X 把阅读量藏起来后,补回原来的位置)/ header 头部时间旁 / off 不显示
+    lowFanHit: true,      // 低粉爆款标记:作者粉丝不多、这条却被大量观看,在操作栏标 💎 和倍数
     flowSize: "m",        // 流速标大小:m 标准 / l 大 / xl 特大
     avatarSpin: false,    // 头像环转起来(默认静态,不晃眼)
     avatarFx: true,       // 头像特效:按这条推文的流速,给作者头像加圈和小角色
@@ -436,6 +437,16 @@
     return m >= 1000 ? (m / 1000).toFixed(m >= 10000 ? 0 : 1).replace(/\.0$/, "") + "k" : m >= 10 ? String(Math.round(m)) : m >= 1 ? m.toFixed(1).replace(/\.0$/, "") : "<1";
   }
 
+  // 低粉爆款:作者 ≤5000 粉、发出 48 小时内、被看 ≥1 万次且 ≥ 粉丝数的 5 倍。返回倍数,不是就返回 null
+  const HIT = { maxFollowers: 5000, minViews: 10000, minTimes: 5, maxAgeH: 48 };
+  function lowFanHit(t, followers, now) {
+    if (!t || !t.createdAt || !(followers >= 1) || followers > HIT.maxFollowers || !(t.views >= HIT.minViews)) return null;
+    const ageH = (now - new Date(t.createdAt).getTime()) / 3600e3;
+    if (!(ageH >= 0 && ageH <= HIT.maxAgeH)) return null;
+    const times = t.views / followers;
+    return times >= HIT.minTimes ? times : null;
+  }
+
   // TA 平时的水平:同一作者已经"发酵完"(发出 ≥24 小时、≤90 天)的其它推文,浏览量的中位数。样本不足 3 条返回 null。
   // items: [{ id, views, createdAt }];selfId 本条不算进去
   function usualViews(items, selfId, now) {
@@ -777,7 +788,7 @@
   const encHist = (arr) => arr.map((p) => Math.round(p[0] / 60000).toString(36) + ":" + Math.max(0, Math.round(p[1])).toString(36)).join(";");
   const decHist = (v) => Array.isArray(v) ? v : typeof v === "string" && v ? v.split(";").map((s) => { const i = s.indexOf(":"); return [parseInt(s.slice(0, i), 36) * 60000, parseInt(s.slice(i + 1), 36)]; }).filter((p) => p[0] > 0 && p[1] >= 0) : [];
 
-  const api = { calibrationSample, priorPerVerified, RATE_REFS, payRate, autoUrgent, qualRatio, incomeForecast, snapshotForecast, forecastReview, PRIOR_PER_K, parseDateText, parseJoinedPage, payoutSummary, encHist, decHist, parseCount, rewardSummary, rewardDayFor, autoNeed, parseOverviewDaily, rewardDaily, followerEta, FOLLOW_LADDER, pickDomains, tweetDomains, parseCustomDomains, DOMAINS, FLOW_TIERS, flowOf, trendOf, fmtRate, DEFAULTS, mergeSettings, extract, tags, tier, fmt, fmtRatio, ratioOf, engagementOf, shouldDim, deltaFrom, qualityScore, fmtPace, usualViews, statusOf, tweetsSummary };
+  const api = { calibrationSample, priorPerVerified, RATE_REFS, payRate, autoUrgent, qualRatio, incomeForecast, snapshotForecast, forecastReview, PRIOR_PER_K, parseDateText, parseJoinedPage, payoutSummary, encHist, decHist, parseCount, rewardSummary, rewardDayFor, autoNeed, parseOverviewDaily, rewardDaily, followerEta, FOLLOW_LADDER, pickDomains, tweetDomains, parseCustomDomains, DOMAINS, FLOW_TIERS, flowOf, lowFanHit, trendOf, fmtRate, DEFAULTS, mergeSettings, extract, tags, tier, fmt, fmtRatio, ratioOf, engagementOf, shouldDim, deltaFrom, qualityScore, fmtPace, usualViews, statusOf, tweetsSummary };
   if (typeof module !== "undefined") module.exports = api;
   else root.FollowerLensParse = api;
 })(typeof window !== "undefined" ? window : globalThis);
