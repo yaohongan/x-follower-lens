@@ -33,6 +33,8 @@ with sync_playwright() as p:
     png=pg.screenshot(clip={"x":0,"y":0,"width":600,"height":400})
     pg2=ctx.new_page(); pg2.set_viewport_size({"width":1280,"height":800})
     pg2.set_content(SLIDE.replace("@@IMG@@",base64.b64encode(png).decode())); pg2.wait_for_timeout(500)
-    pg2.screenshot(path=os.path.join(EXT,"store","screenshot-3.png"))
+    out=os.path.join(EXT,"store","screenshot-3.png"); pg2.screenshot(path=out)
+    from PIL import Image   # 商店要求恰好 1280x800、无透明层:2 倍渲染后缩回
+    Image.open(out).convert("RGB").resize((1280,800),Image.LANCZOS).save(out)
     ctx.close()
 print("ok")
