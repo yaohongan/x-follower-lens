@@ -225,6 +225,11 @@
 /* 头像下沿有别人的牌子(名次牌、认证角标)时:环和小图标压在牌子下面,小图标静态位置挪到左上,不挡它 */
 [data-fl-pill] > .fl-ring, [data-fl-pill] > .fl-avx, [data-fl-pill] > .fl-ring-badge { z-index: 0; }
 [data-fl-pill] > .fl-avx.fl-avx:not(.ax3):not(.ax4) { --ang: 315deg; }
+/* 环在牌子那一截断开(--fl-cut = 牌子顶边到环下沿的距离);断开的是整个元素,所以这时环和小图标都不转,免得缺口跟着转走 */
+[data-fl-pill] > .fl-ring { clip-path: inset(0 0 var(--fl-cut, 30%) 0); animation: none !important; }
+[data-fl-pill] > .fl-avx .fl-orbit, [data-fl-pill] > .fl-avx .fl-orbit-i { animation: none !important; }
+[data-fl-pill] > .fl-avx.spin .fl-orbit { transform: rotate(var(--ang)); }
+[data-fl-pill] > .fl-avx.spin .fl-orbit-i { transform: rotate(calc(-1 * var(--ang))); }
 /* 鼠标放上去:环轻轻脉冲一次(只一次) */
 [data-testid^="UserAvatar-Container-"]:hover > .fl-ring:not(.spin), article :hover > .fl-ring:not(.spin) { animation: fl-pulse 0.55s ease-out 1; }
 @keyframes fl-pulse { 0% { transform: scale(1); } 40% { transform: scale(1.12); } 100% { transform: scale(1); } }

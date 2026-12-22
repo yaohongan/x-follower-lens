@@ -888,10 +888,13 @@
 
   // 别的东西(X 自己的认证角标、其它插件加的「4929」名次牌之类)压在头像下沿时,我们的环和小图标要让开,别把它挡住:
   // 找头像外面一层里,不是我们加的、有文字、又小又扁、和头像下半部重叠的元素。找到了就在头像上打个标,样式据此把环和小图标放到它下面、并把小图标挪到左上
+  // 返回牌子顶边到头像下沿的距离(px),没有牌子返回 0。
+  // 注意:只靠 z-index 压不住——别人的牌子常藏在头像自己的层叠上下文里(比如 XHunt 的名次牌在 x-avatar 里,z-index 只在那个小层里有效),
+  // 我们的环作为后来者永远画在上面。所以环要真的在牌子那一截「断开」(见 content.css 的 clip-path),而不是赌层级
   function foreignBadge(container) {
     const host = container.parentElement || container;
     const cr = container.getBoundingClientRect();
-    if (!cr.width) return false;
+    if (!cr.width) return 0;
     const lowTop = cr.top + cr.height * 0.55;
     for (const n of host.querySelectorAll("*")) {
       if (n === container || n.contains(container)) continue;
@@ -899,15 +902,17 @@
       if (n.children.length > 3 || !/\S/.test(n.textContent || "")) continue;
       const r = n.getBoundingClientRect();
       if (r.width < 10 || r.height < 8 || r.height > 28 || r.width > cr.width * 1.8) continue;
-      if (r.bottom >= lowTop && r.top <= cr.bottom + 6 && r.right > cr.left && r.left < cr.right) return true;
+      if (r.bottom >= lowTop && r.top <= cr.bottom + 6 && r.right > cr.left && r.left < cr.right) return Math.max(6, Math.round(cr.bottom + 4 - r.top + 1));
     }
-    return false;
+    return 0;
   }
   function markForeign(container) {
     const k = +container.dataset.flPillChk || 0;
     if (k >= 8) return;   // 别人的东西可能晚一点才出现:前几次渲染里都看一眼,之后不再量
     container.dataset.flPillChk = String(k + 1);
-    if (foreignBadge(container)) container.dataset.flPill = "1"; else delete container.dataset.flPill;
+    const cut = foreignBadge(container);
+    if (cut) { container.dataset.flPill = "1"; container.style.setProperty("--fl-cut", cut + "px"); }
+    else { delete container.dataset.flPill; container.style.removeProperty("--fl-cut"); }
   }
 
   function decorateAvatar(article) {
