@@ -42,7 +42,7 @@ with sync_playwright() as p:
     ctx=p.chromium.launch_persistent_context(tempfile.mkdtemp(),executable_path=EXE,headless=True,args=[f"--disable-extensions-except={EXT}",f"--load-extension={EXT}"],viewport={"width":1100,"height":700})
     ctx.route("https://api.x.com/graphql/**",lambda r:r.fulfill(status=200,content_type="application/json",headers={"access-control-allow-origin":"https://x.com"},body=data))
     ctx.route("https://x.com/home",lambda r:r.fulfill(status=200,content_type="text/html",body=HTML))
-    pg=ctx.new_page(); errs=[]; pg.on("pageerror",lambda e:errs.append(str(e)))
+    pg=ctx.new_page(); errs=[]; pg.on("pageerror",lambda e:errs.append(str(e)+" @ "+str(getattr(e,"stack","") or "")[:400]))
     pg.goto("https://x.com/home"); pg.wait_for_timeout(3000)
     n=pg.evaluate("document.querySelectorAll('[data-testid]').length"); check("夹具里没有任何 data-testid",n==0,n)
     s=pg.evaluate("[...document.querySelectorAll('article')].map(a=>{const b=a.querySelector('.fl-badge');return {badge:!!b,text:b?b.innerText:'',flow:!!a.querySelector('.fl-flow'),ring:!!a.querySelector('.fl-ring')}})")
@@ -94,5 +94,15 @@ with sync_playwright() as p:
     r=pg.evaluate("(()=>{const b=document.querySelector('.fl-card-btn');return b?{inRow:b.classList.contains('in-row'),first:b.parentElement.firstElementChild===b,siblings:b.parentElement.children.length}:null})()")
     check("个人主页:名片图标放进那排按钮的最左边(新结构没有 userActions)",r and r["inRow"] and r["first"],r)
     check("无页面报错",not errs,errs)
+    # ---- 扩展被重新加载(开发者点刷新/商店更新):已打开页面里的旧脚本变孤儿,要自己收拾干净、不再报 Extension context invalidated ----
+    pg.goto("https://x.com/home"); pg.wait_for_timeout(3000)
+    before=pg.evaluate("document.querySelectorAll('.fl-badge, .fl-flow, .fl-ring').length")
+    msgs=[]; pg.on("console",lambda m: msgs.append(m.text) if m.type=="error" else None)
+    sw=[w for w in ctx.service_workers if eid in w.url][0]
+    try: sw.evaluate("chrome.runtime.reload()")
+    except Exception: pass
+    pg.wait_for_timeout(9000)
+    after=pg.evaluate("document.querySelectorAll('.fl-badge, .fl-flow, .fl-ring, .fl-views').length")
+    check("扩展重新加载后:旧页面里残留的标记被清干净,且没有 Extension context invalidated 报错",before>0 and after==0 and not any("context invalidated" in m for m in msgs) and not any("context invalidated" in e for e in errs),[before,after,msgs[:2],errs[:2]])
     ctx.close()
 print("ALL PASS" if ok else "SOME FAIL")

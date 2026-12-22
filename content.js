@@ -10,10 +10,30 @@
   const HIST_MAX_POINTS = 24;
   const HIST_MIN_GAP = 6 * 3600e3;
 
+  // ---------- 扩展被重新加载/更新后,旧页面里的内容脚本会变成"孤儿" ----------
+  // 已经打开的 X 页面里,旧脚本还在跑,但它和扩展的连接已经断了:这时任何 chrome.* 调用都会抛 "Extension context invalidated"
+  // (在 chrome://extensions 的错误页里一条接一条)。根因是孤儿脚本不知道自己已经死了,还在用定时器和事件继续调用 chrome.*。
+  // 所以:统一的存活检查 + 死了就自己收拾干净(清掉画上去的东西、所有定时器和事件入口都不再动),新脚本会在新页面里接手
+  let dead = false;
+  const alive = () => { try { return !!(typeof chrome !== "undefined" && chrome.runtime && chrome.runtime.id); } catch (_) { return false; } };
+  function die() {
+    if (dead) return;
+    dead = true;
+    try { cleanup(); document.querySelectorAll("#fl-tip, #fl-hud").forEach((n) => n.remove()); delete document.documentElement.dataset.flPerf; } catch (_) {}
+  }
+  // 有时 chrome.runtime.id 还读得出来、但调用已经失效:所以也按错误信息认「死了」
+  const deadErr = (e) => /context invalidated/i.test(String((e && (e.message || e.reason && e.reason.message)) || e || ""));
+  window.addEventListener("unhandledrejection", (e) => { if (deadErr(e.reason) || !alive()) { e.preventDefault(); die(); } });
+  window.addEventListener("error", (e) => { if (deadErr(e.error || e.message)) { e.preventDefault(); die(); } });
+  function every(fn, ms) {
+    const id = setInterval(() => { if (dead || !alive()) { clearInterval(id); die(); return; } try { fn(); } catch (e) { if (deadErr(e) || !alive()) { clearInterval(id); die(); } else throw e; } }, ms);
+    return id;
+  }
+
   // 自我计时:插件自己累计占用了多少主线程时间(毫秒),写到 <html data-fl-perf>,方便排查"是不是插件拖慢了页面"
   const perf = { packets: 0, bytes: 0, handleMs: 0, renderMs: 0, renders: 0, mutMs: 0, mutCalls: 0, since: Date.now() };
   let perfShown = "";
-  setInterval(() => {
+  every(() => {
     const s = JSON.stringify({ ...perf, handleMs: Math.round(perf.handleMs), renderMs: Math.round(perf.renderMs), mutMs: Math.round(perf.mutMs), totalMs: Math.round(perf.handleMs + perf.renderMs + perf.mutMs) });
     if (s !== perfShown) { perfShown = s; document.documentElement.dataset.flPerf = s; }
   }, 2000);
@@ -187,6 +207,7 @@
   const queue = [];
   let draining = false;
   function drain() {
+    if (dead || !alive()) { queue.length = 0; draining = false; die(); return; }
     const t0 = performance.now();
     do { const q = queue.shift(); handleMessage(q.body, q.op); } while (queue.length && performance.now() - t0 < 12);
     scheduleRender();
@@ -201,6 +222,7 @@
 
   window.addEventListener("message", (e) => {
     if (e.source !== window || !e.data || e.data.source !== "follower-lens") return;
+    if (dead || !alive()) { die(); return; }
     msgCount++;
     if (e.data.dx) { noteDx(e.data.dx); return; }
     if (e.data.ao) { noteAO(e.data.ao); return; }
@@ -309,7 +331,7 @@
       storage.set({ fl_reward: rec }, () => tellDone("reward"));
     }).catch(() => {});
   }
-  setInterval(captureReward, 3000);
+  every(captureReward, 3000);
 
   // 每天自动更新:今天该有的数据还没记,就请后台脚本去悄悄开页面(最多每 5 分钟问一次,真正的次数限制在后台)
   const AUTO_TAB = /[?&]fl_auto=1/.test(location.search);
@@ -324,7 +346,7 @@
       if (need.length) { try { chrome.runtime.sendMessage({ type: "fl-auto", need }); } catch (_) {} }
     }).catch(() => {});
   }
-  setInterval(maybeAutoFetch, 20000);
+  every(maybeAutoFetch, 20000);
   setTimeout(maybeAutoFetch, 4000);
   const tellDone = (kind) => { try { chrome.runtime.sendMessage({ type: "fl-captured", kind }); } catch (_) {} };
 
@@ -1271,6 +1293,8 @@
 
   let timer = null;
   function scheduleRender() {
+    if (dead) return;
+    if (!alive()) { die(); return; }
     if (timer) return;
     timer = setTimeout(() => { timer = null; render(); }, 50);
   }
@@ -1316,7 +1340,7 @@
     });
   }
   setTimeout(healthTick, 4000);
-  setInterval(healthTick, 15000);
+  every(healthTick, 15000);
 
   // ---------- 调试条 ----------
   let hud = null;
