@@ -9,7 +9,7 @@ def U(h,f=3000): return {"__typename":"User","rest_id":h,"core":{"screen_name":h
 created=int((time.time()-3600)*1000)
 def T(i,h,v,f=3000,like=None): return {"__typename":"Tweet","rest_id":str(i),"views":{"count":str(v)},"legacy":{"lang":"en"},"counts":{"favorite_count":v//100 if like is None else like,"retweet_count":0,"reply_count":0,"quote_count":0},"details":{"created_at_ms":created,"full_text":"hello"},"core":{"user_results":{"result":U(h,f)}}}
 # promotedTrendsEnabled 这种布尔开关不能把整包都当广告
-data=json.dumps({"promotedTrendsEnabled":True,"data":[T(1,"hot",80000),T(2,"poll",80000),T(3,"cheap",90000,like=20),T(4,"meta",80000),T(5,"mine",80000),T(51,"meme",1320),T(50,"meme",31600)],
+data=json.dumps({"promotedTrendsEnabled":True,"data":[T(1,"hot",80000),T(2,"poll",80000),T(3,"cheap",90000,like=20),T(4,"meta",80000),T(5,"mine",80000),T(6,"low",900),T(51,"meme",8000),T(50,"meme",31600)],
   "entries":[{"entryId":"tweet-4","content":{"promotedMetadata":{"advertiser":"x"},"tweet":T(4,"meta",80000)}}]})
 AV="https://pbs.twimg.com/profile_images/1/x_normal.jpg"
 def head(h,tid=None,mark=""):
@@ -25,6 +25,7 @@ TL=(wrap(head("hot",1)+'<div>a</div>'+BAR)
    +wrap(head("poll",2)+'<div>投票</div><div><span>广告</span></div><div><span>Ad</span></div>'+BAR)   # 正文下面的投票选项
    +wrap(head("cheap",3)+'<div>b</div>'+BAR)
    +wrap(head("meta",4)+'<div>c</div>'+BAR)
+   +wrap(head("low",6)+'<div>e</div>'+BAR)   # 900 次 / 3000 粉,不到 1 倍
    +wrap(head("mine",5,"<button><span>推广</span></button>")+'<div>d</div>'+BAR))   # 自己帖子头部的「推广」按钮
 DT=wrap(head("meme")+'<div>quote</div>'+card("meme",50)+BAR)+wrap(head("meme",99)+'<div>self reply</div>'+BAR)
 def page(body): return ('<!doctype html><html><body style="margin:20px"><nav aria-label="主要"><a aria-label="个人资料" href="/me">me</a></nav>'
@@ -45,7 +46,8 @@ with sync_playwright() as p:
     check("投票选项里写着「广告」不算广告;布尔开关也不算",len(s[1]["pot"])==1 and "💰" not in t(1) and "💰" not in t(0),s)
     check("9 万次只有 20 个赞:疑似投放","疑似投放" in t(2) or t(2)=="💰",s[2])
     check("接口带 promotedMetadata:广告","广告" in t(3) or t(3)=="💰",s[3])
-    check("自己帖子上的「推广」按钮不算广告",len(s[4]["pot"])==1 and "💰" not in t(4),s[4])
+    check("不到 1 倍的不显示潜力标,流速标照常",s[4]["pot"]==[] and s[4]["flow"]==1,s[4])
+    check("自己帖子上的「推广」按钮不算广告",len(s[5]["pot"])==1 and "💰" not in t(5),s[5])
     check("不再有旧的低粉爆款标记",all(x["hit"]==0 for x in s),s)
     # 多等几轮复查(1.5 / 4 / 9 秒),两个标不能来回换
     sig="""(()=>[...document.querySelectorAll('.fl-pot,.fl-flow')].map(e=>e.innerText+'|'+e.dataset.flPlace).join(';'))()"""

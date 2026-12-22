@@ -935,12 +935,11 @@
       ["潜力值(标上的数)", `<b>${P.fmtTimes(pot.times)} × ${pot.weight.toFixed(2)} = ${P.fmtTimes(pot.score)} 倍</b>`],
     ];
     if (pot.likeRate !== null) rows.push(["点赞率", pct(pot.likeRate) + (pot.ad ? ' <span class="dim">(自然帖子一般 0.3%~2%)</span>' : "")]);
-    const scale = `<div class="fl-tip-r"><span>潜力刻度</span><b style="font-weight:400;font-size:11.5px">🫧&lt;1 🔹≥1 💠≥3 ✨≥10 💎≥30 👑≥100 🏆≥1000</b></div>`;
+    const scale = `<div class="fl-tip-r"><span>潜力刻度</span><b style="font-weight:400;font-size:11.5px">🔹≥1 💠≥3 ✨≥10 💎≥30 👑≥100 🏆≥1000</b></div>`;
     const notes = [
       "潜力值 = 累计被看 ÷ 粉丝数 × 时间折扣(7 天 9 折、30 天 7 折、90 天 5 折、一年约 3 折)",
       "只看粉丝多少,不看粉丝质量:粉丝越少还被看得越多,越说明是内容本身被推荐出去了",
       pot.hot ? `3 天内、作者 ${P.fmt(Number(settings.potMaxFans) || 5000)} 粉以内、被看超过粉丝数 10 倍:可以直接照着这个写法发` : "",
-      pot.tier === 0 && !pot.ad ? "被看次数还没粉丝多,大部分帖子都在这一档" : "",
       pot.tier === 1 && !pot.ad ? "比粉丝数多一点,还在粉丝圈子附近,没破圈" : "",
       pot.floored ? `作者只有 ${P.fmt(followers)} 粉,按 1000 算:按真实粉丝是 ${P.fmtTimes(views / Math.max(followers, 1))} 倍,但被看次数本身也得够多才算爆` : "",
       pot.ad ? (pot.promoted ? "播放里有花钱买的部分,不能当自然爆款看(当投放素材参考可以)" : "被看这么多、点赞却这么少,多半是花钱投放买来的播放,不能当自然爆款看(当投放素材参考可以)") : "",

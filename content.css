@@ -178,7 +178,7 @@
 }
 
 /* ========== 潜力标:被看次数是粉丝数的几倍(按发出多久打折),挨在流速标左边 ==========
-   七档:🫧 圈内(细灰边) 🔹 圈边(石板蓝) 💠 破圈(青) ✨ 出圈(靛蓝) 💎 爆款(紫) 👑 神帖(金) 🏆 传奇(彩);💰 疑似投放是灰的(提醒别当自然爆款)。
+   六档(不到 1 倍的不显示):🔹 圈边(石板蓝) 💠 破圈(青) ✨ 出圈(靛蓝) 💎 爆款(紫) 👑 神帖(金) 🏆 传奇(彩);💰 疑似投放是灰的(提醒别当自然爆款)。
    动效分级,越高越华丽(见下面「动效」);动画只用 transform / opacity,交给合成线程。 */
 .fl-pot {
   flex: none; margin-left: 6px; padding: 3px 10px; border-radius: 999px;
@@ -188,8 +188,7 @@
 .fl-pot.fl-pot-h { margin-left: auto; margin-right: 8px; }
 .fl-pot.fl-pot-h:has(+ .fl-flow) { margin-right: 6px; }
 .fl-pot.fl-pot-h + .fl-flow.fl-flow-h { margin-left: 0; }
-/* 七档静态配色:越往上越深、越饱和;🫧 圈内只有一圈细灰边(大部分帖子都在这档,要够安静) */
-.fl-pot.p0  { background: transparent;                color: rgb(113, 118, 123); box-shadow: inset 0 0 0 1px rgba(113, 118, 123, 0.35); font-weight: 600; }
+/* 六档静态配色:越往上越深、越饱和 */
 .fl-pot.p1  { background: rgba(100, 116, 139, 0.16); color: rgb(100, 116, 139); box-shadow: inset 0 0 0 1px rgba(100, 116, 139, 0.5); }
 .fl-pot.p2  { background: rgba(8, 145, 178, 0.16);   color: rgb(8, 145, 178);   box-shadow: inset 0 0 0 1px rgba(8, 145, 178, 0.55); }
 .fl-pot.p3  { background: rgba(79, 70, 229, 0.18);   color: rgb(99, 91, 240);   box-shadow: inset 0 0 0 1.5px rgba(79, 70, 229, 0.65); }
@@ -202,13 +201,13 @@
 .fl-pot.hot:not(.fl-pfx) { box-shadow: inset 0 0 0 2px rgb(16, 185, 129); font-weight: 800; }
 
 /* ---- 动效(设置里「潜力标动效」,默认开):和流速标一样只给最高几档 ----
-   🫧 🔹 💠 ✨ 四档不动,只靠颜色区分
+   🔹 💠 ✨ 三档不动,只靠颜色区分
    💎 爆款:紫蓝冰晶流动渐变 + 呼吸光晕,钻石定时闪一下
    👑 神帖:金色流动渐变 + 光晕,皇冠左右晃
    🏆 传奇:彩虹流动渐变(更快)+ 彩色光晕,奖杯定时跳一下转一圈
    低粉新爆:不换颜色(✨ 10 倍的也动起来,用它自己的靛蓝流光),外面加一圈不停往外扩散的绿色光环,光晕更快,图标定时蹦一下 */
 .fl-pot.fl-pfx { position: relative; isolation: isolate; background: transparent; color: #fff; font-weight: 800; text-shadow: 0 1px 2px rgba(0, 0, 0, 0.35); box-shadow: none; }
-.fl-pot.p0.fl-pfx .fl-fxbg::before, .fl-pot.p1.fl-pfx .fl-fxbg::before { background: linear-gradient(90deg, #475569, #94a3b8, #475569, #94a3b8, #475569); }   /* 只有「低粉新爆」刚好卡在档线下面时才会用到 */
+.fl-pot.p1.fl-pfx .fl-fxbg::before { background: linear-gradient(90deg, #475569, #94a3b8, #475569, #94a3b8, #475569); }   /* 只有「低粉新爆」刚好卡在档线下面时才会用到 */
 .fl-pot.p2.fl-pfx .fl-fxbg::before { background: linear-gradient(90deg, #0e7490, #22d3ee, #0891b2, #0e7490, #22d3ee, #0891b2, #0e7490); animation-duration: 2.4s; }
 .fl-pot.p3.fl-pfx .fl-fxbg::before { background: linear-gradient(90deg, #3730a3, #6366f1, #a5b4fc, #3730a3, #6366f1, #a5b4fc, #3730a3); animation-duration: 2.4s; }
 .fl-pot.p4.fl-pfx .fl-fxbg::before { background: linear-gradient(90deg, #6d28d9, #818cf8, #0ea5e9, #6d28d9, #818cf8, #0ea5e9, #6d28d9); animation-duration: 2.4s; }

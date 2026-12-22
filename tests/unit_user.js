@@ -18,4 +18,6 @@ assert.strictEqual(pot(90000, 3000, 5, { likes: 20 }).ad, true, "点赞率太低
 assert.strictEqual(pot(80000, 3000, 5, { promoted: true }).ad, true);
 assert.strictEqual(pot(80000, undefined, 5), null, "不知道粉丝数");
 assert.strictEqual(P.extract({ promotedOn: true, t: { __typename: "Tweet", rest_id: "9", legacy: { favorite_count: 1 }, core: { user_results: { result: { __typename: "User", core: { screen_name: "a" }, relationship_counts: { followers: 1 } } } } } }).tweets[0].promoted, undefined, "布尔开关不算广告");
+assert.strictEqual(pot(900, 3000, 5), null, "不到 1 倍不显示");
+assert.strictEqual(pot(60000, 90000, 5, { likes: 20 }).ad, true, "不到 1 倍的投放照样提醒");
 console.log("PASS unit potential");

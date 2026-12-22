@@ -493,6 +493,7 @@
     const ad = promoted || (likeRate !== null && t.views >= POT.ad.minViews && likeRate < POT.ad.maxLikeRate);
     const lowFan = followers <= (Number(maxFans) || 5000);
     const reply = !!t.replyTo;
+    if (tier === 0 && !ad) return null;   // 被看次数还没粉丝多:约九成帖子都在这档,标出来只是噪音(投放照样提醒)
     const hot = !ad && !reply && lowFan && ageH <= POT.hot.maxAgeH && times >= POT.hot.minTimes;
     return { times, weight, score, tier, ageH, likeRate, ad, promoted, lowFan, reply, hot, floored: followers < POT.fanFloor, ...POT_TIERS[tier] };
   }

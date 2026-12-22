@@ -13,7 +13,7 @@ with sync_playwright() as p:
     ctx.route("https://x.com/home",lambda r:r.fulfill(status=200,content_type="text/html; charset=utf-8",body=page(TL)))
     pg=ctx.new_page(); pg.goto("https://x.com/home"); pg.wait_for_timeout(3000)
     before=pg.evaluate(Q); print("刷新扩展前",before)
-    check("刷新前每条都有标",before["flow"]==5 and before["pot"]==5,before)
+    check("刷新前每条都有标",before["flow"]==6 and before["pot"]==5,before)
     sw=ctx.service_workers[0] if ctx.service_workers else ctx.wait_for_event("serviceworker")
     mgr=ctx.new_page(); mgr.goto("chrome://extensions"); eid=sw.url.split("/")[2]   # 和扩展页上点「刷新」是同一个操作
     mgr.evaluate("new Promise(r=>chrome.developerPrivate.updateProfileConfiguration({inDeveloperMode:true},r))")
@@ -21,6 +21,6 @@ with sync_playwright() as p:
     pg.wait_for_timeout(5000); after=pg.evaluate(Q); print("刷新扩展后",after)
     check("扩展刷新后,页面没刷新,标自己回来了(含样式)",after==before,(before,after))
     pg.evaluate(NEW); pg.wait_for_timeout(2500); more=pg.evaluate(Q); print("来新帖子后",more)
-    check("之后新来的帖子照样有标,且每条只有一份",more["tweets"]==6 and more["flow"]==6 and more["pot"]==6 and more["views"]==6,more)
+    check("之后新来的帖子照样有标,且每条只有一份",more["tweets"]==7 and more["flow"]==7 and more["pot"]==6 and more["views"]==7,more)
     ctx.close()
 print("ALL PASS" if ok else "SOME FAIL")
