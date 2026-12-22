@@ -84,7 +84,7 @@ Velocity, tags and the quality index are estimates from public numbers, for refe
 ```
 
 **图标**:`icons/icon128.png`(128×128,已包含在安装包里,商店要求单独再上传一次)
-**截图**:`store/screenshot-1.png` … `screenshot-5.png`(1280×800,共 5 张,最多可传 5 张)
+**截图**:`store/screenshot-1.png` … `screenshot-4.png`(1280×800,共 4 张;原第 5 张通知截图已作废)
 **小宣传图(Small promo tile)**:`store/promo-440x280.png`(建议上传)
 
 **主页 URL / 支持 URL**:https://github.com/yaohongan/x-follower-lens  /  https://github.com/yaohongan/x-follower-lens/issues
