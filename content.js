@@ -86,46 +86,19 @@
   // ---- 和后台仓库(IndexedDB)通信 ----
   const dbCall = (m) => new Promise((res) => { try { chrome.runtime.sendMessage(m, (r) => { void chrome.runtime.lastError; res(r); }); } catch (_) { res(null); } });
 
-  // ---- 回复机会雷达 + 回复复盘 ----
-  const radarHits = new Map();     // 推文 id -> { score, at }:标过 🎯 的帖子(你回复时用来判断「是不是按雷达回的」)
+  // ---- 回复复盘 ----
   const myReplyIds = new Set();    // 你近 14 天发出的回复 id(再刷到时更新浏览量)
   const replyViewQ = new Map();
   dbCall({ type: "db-reply-ids" }).then((ids) => { if (Array.isArray(ids)) ids.forEach((id) => myReplyIds.add(id)); });
-  function decorateRadar(article) {
-    const id = tweetIdOf(article);
-    const info = id && tweetInfo.get(id);
-    const author = info && users.get(info.author);
-    let r = null;
-    if (settings.radar && info && author) {
-      const rate = info.views / Math.max(1 / 60, (Date.now() - new Date(info.createdAt).getTime()) / 3600e3);
-      const tr = P.trendOf(info.obs, rate);
-      const want = String(settings.radarDomains || "").split(",").map((s) => s.trim()).filter(Boolean);
-      r = P.radarOf(info, author, Date.now(), {
-        window: Number(settings.radarWindow) || 60, minFollowers: Number(settings.radarMinFollowers) || 0,
-        me: meLast ? meLast.toLowerCase() : "", domains: want, trendUp: !!(tr && tr.dir === "up"),
-        authorDomains: P.pickDomains(author.bio, (domScores.get(info.author) || {}).s, settings.customDomains),
-      });
-    }
-    const on = !!(r && r.hot);
-    article.classList.toggle("fl-radar", on);
-    let pill = article.querySelector(".fl-rd");
-    if (!on) { if (pill) pill.remove(); return; }
-    radarHits.set(id, { score: r.score, at: Date.now() });
-    const tip = "回复机会:" + r.why.join(" · ") + "。早点去回复,被作者和他的粉丝看到的机会更大(回复不计入奖励曝光,但能带来关注)";
-    const host = article.querySelector(".fl-badge");
-    if (!host) return;
-    if (!pill || pill.parentElement !== host) { if (pill) pill.remove(); pill = document.createElement("span"); pill.className = "fl-rd"; pill.textContent = "🎯 抢回复"; host.append(pill); }
-    if (pill.title !== tip) pill.title = tip;
-  }
-  // 你发出了一条回复:记下回的是谁、那条帖子当时有没有被雷达标 🎯(之后再刷到这条回复时,会补上它被看了多少次)
+  // 你发出了一条回复:记下回的是谁(之后再刷到这条回复时,会补上它被看了多少次)
   function noteMyTweet(json) {
     let tw = null;
     (function walk(n) { if (!n || typeof n !== "object" || tw) return; if (Array.isArray(n)) { n.forEach(walk); return; } if (n.__typename === "Tweet" && n.rest_id && n.legacy) { tw = n; return; } for (const k in n) walk(n[k]); })(json);
     const lg = tw && tw.legacy;
     if (!lg || !lg.in_reply_to_status_id_str) return;
-    const parent = lg.in_reply_to_status_id_str, hit = radarHits.get(parent), pinfo = tweetInfo.get(parent), pa = pinfo && users.get(pinfo.author);
+    const parent = lg.in_reply_to_status_id_str, pinfo = tweetInfo.get(parent), pa = pinfo && users.get(pinfo.author);
     const rec = { id: tw.rest_id, parent, parentAuthor: String(lg.in_reply_to_screen_name || (pinfo && pinfo.author) || "").toLowerCase(), parentFollowers: pa ? pa.followers : 0,
-      radar: hit ? 1 : 0, score: hit ? hit.score : 0, at: Date.now(), views: 0, text: String(lg.full_text || "").replace(/^(@\w+\s+)+/, "").slice(0, 40) };
+      at: Date.now(), views: 0, text: String(lg.full_text || "").replace(/^(@\w+\s+)+/, "").slice(0, 40) };
     myReplyIds.add(rec.id);
     dbCall({ type: "db-reply-put", rec });
   }
@@ -1257,7 +1230,6 @@
     for (const a of arts) { const un = XD.userName(a); if (un) decorateTweet(un); }
     arts.forEach(decorateAvatar);
     arts.forEach(decorateViews);
-    arts.forEach(decorateRadar);
     XD.userCells().forEach((cell) => decorateCell(cell, XD.cellAnchor(cell)));
     markReplies(arts);
     ensureCardBtn();

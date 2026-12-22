@@ -5,7 +5,7 @@
   const DOM_KEY = "fl_dom";
   const DEFAULTS = {
     enabled: true, showRatio: false, tierColors: true, hoverCard: true,
-    trackHistory: true, dimLowQuality: true, flow: true, viewsPos: "bar", flowFx: true, replyMark: true, replyDim: false, rewardRate: "", cardsHidden: "", radar: true, radarMinFollowers: 5000, radarWindow: 60, radarDomains: "", rewardCard: true, rewardAuto: true, reviewBtn: true, flowSize: "m", cardBtn: true, avatarFx: true, avatarSpin: false, flowPos: "corner", hideForeign: true, layout: "below", maxTags: 3, debug: false,
+    trackHistory: true, dimLowQuality: true, flow: true, viewsPos: "bar", flowFx: true, replyMark: true, replyDim: false, rewardRate: "", cardsHidden: "", rewardCard: true, rewardAuto: true, reviewBtn: true, flowSize: "m", cardBtn: true, avatarFx: true, avatarSpin: false, flowPos: "corner", hideForeign: true, layout: "below", maxTags: 3, debug: false,
     customDomains: "",
     tags: { domain: true, relation: true, bigV: true, farm: true, newAcct: true, oldAcct: true, engaged: true, lowActive: true },
   };
@@ -39,17 +39,6 @@
     const rr = $("rewardRate");
     if (document.activeElement !== rr) rr.value = settings.rewardRate === "" || settings.rewardRate == null ? "" : String(settings.rewardRate);
     $("panel").classList.toggle("off", !settings.enabled);
-    const rm = $("radarMinFollowers");
-    if (document.activeElement !== rm) rm.value = String(settings.radarMinFollowers || 0);
-    const want = String(settings.radarDomains || "").split(",").filter(Boolean);
-    document.querySelectorAll("input[data-radar-domain]").forEach((el) => { el.checked = want.includes(el.dataset.radarDomain); });
-  }
-  // 雷达的方向选项:内置方向 + 你在「自定义内容方向」里写的
-  function buildRadarChips() {
-    const box = $("radarDomains");
-    const P0 = window.FollowerLensParse;
-    const list = [...P0.parseCustomDomains(settings ? settings.customDomains : ""), ...P0.DOMAINS];
-    box.innerHTML = list.map((d) => `<label class="chip"><input type="checkbox" data-radar-domain="${d.key}"><span>${d.name}</span></label>`).join("");
   }
 
   // ---- 数据页:原创奖励 + 每日曝光 + 粉丝达标预测 ----
@@ -202,20 +191,19 @@ ${joined ? "" : `<p class="fine">「计入奖励」是相邻两天累计数的�
 ${fe.next ? `<p class="eta">${fe.etaDays !== null ? `按这个速度,${fmtDays(fe.etaDays)}后(${dateAfter(fe.etaDays)})到 ${fe.next.toLocaleString()}。这是估算。` : "近期粉丝没有增长,暂时算不出。"}</p>` : ""}</div>`;
   }
 
-  // ---- 回复复盘:你回复过的帖子,雷达标过的(🎯)和没标的,回复各被看了多少次 ----
+  // ---- 回复复盘:你回复过的帖子,回复各被看了多少次 ----
   function replyCard(list, now) {
     if (!list.length) return "";
     const week = list.filter((x) => now - x.at < 7 * 86400e3);
     const withV = (arr) => arr.filter((x) => x.views > 0);
     const avg = (arr) => { const a = withV(arr); return a.length ? Math.round(a.reduce((s, x) => s + x.views, 0) / a.length) : null; };
-    const hot = list.filter((x) => x.radar), cold = list.filter((x) => !x.radar);
-    const ah = avg(hot), ac = avg(cold);
     const top = withV(list).sort((a, b) => b.views - a.views).slice(0, 3);
-    const cmp = ah !== null && ac !== null && ac > 0 ? `回复 🎯 标过的帖子,平均每条被看 <b>${fmtK(ah)}</b> 次,其它回复平均 <b>${fmtK(ac)}</b> 次(${(ah / ac).toFixed(1)} 倍)。` : "回复被看的次数要等你之后再刷到这些回复(比如打开自己主页的「回复」页)才会更新,攒几天就能对比。";
+    const av = avg(list);
+    const cmp = av !== null ? `有浏览数据的回复,平均每条被看 <b>${fmtK(av)}</b> 次。` : "回复被看的次数要等你之后再刷到这些回复(比如打开自己主页的「回复」页)才会更新,攒几天就有了。";
     return `<div class="card"><div class="card-h"><div><b>回复复盘</b><small>近 14 天你发出的回复</small></div></div>
-<div class="kpi"><div><small>近 7 天回复</small><b>${week.length}</b></div><div><small>回复 🎯 帖子</small><b>${hot.length}</b></div><div><small>有浏览数据</small><b>${withV(list).length}</b></div></div>
+<div class="kpi"><div><small>近 7 天回复</small><b>${week.length}</b></div><div><small>全部回复</small><b>${list.length}</b></div><div><small>有浏览数据</small><b>${withV(list).length}</b></div></div>
 <p class="eta">${cmp}</p>
-${top.length ? `<table class="dtab"><thead><tr><th>回复了谁</th><th></th><th>被看</th></tr></thead><tbody>${top.map((x) => `<tr><td>@${x.parentAuthor || "?"}</td><td>${x.radar ? "🎯" : ""}</td><td>${fmtK(x.views)}</td></tr>`).join("")}</tbody></table>` : ""}</div>`;
+${top.length ? `<table class="dtab"><thead><tr><th>回复了谁</th><th>被看</th></tr></thead><tbody>${top.map((x) => `<tr><td>@${x.parentAuthor || "?"}</td><td>${fmtK(x.views)}</td></tr>`).join("")}</tbody></table>` : ""}</div>`;
   }
 
   // 数据页的卡片注册表:每张卡自带名字和画法,按这个顺序排。以后加新内容(比如本期收益)就是往这里加一项
@@ -300,7 +288,6 @@ ${top.length ? `<table class="dtab"><thead><tr><th>回复了谁</th><th></th><th
 
   chrome.storage.local.get(KEY, (r) => {
     settings = merge(r[KEY]);
-    buildRadarChips();
     buildCardToggles();
     paint();
     perf.settings = Math.round(performance.now() - T0);
@@ -311,8 +298,7 @@ ${top.length ? `<table class="dtab"><thead><tr><th>回复了谁</th><th></th><th
     const el = e.target;
     if (!settings) return;
     if (el.dataset.card) { const h = new Set(String(settings.cardsHidden || "").split(",").filter(Boolean)); el.checked ? h.delete(el.dataset.card) : h.add(el.dataset.card); settings.cardsHidden = [...h].join(","); save(); renderInsight(); return; }
-    if (el.dataset.radarDomain) { const set = new Set(String(settings.radarDomains || "").split(",").filter(Boolean)); el.checked ? set.add(el.dataset.radarDomain) : set.delete(el.dataset.radarDomain); settings.radarDomains = [...set].join(","); save(); return; }
-    if (el.type === "radio" && el.dataset.key) settings[el.dataset.key] = (el.dataset.key === "maxTags" || el.dataset.key === "radarWindow") ? Number(el.value) : el.value;
+    if (el.type === "radio" && el.dataset.key) settings[el.dataset.key] = (el.dataset.key === "maxTags") ? Number(el.value) : el.value;
     else if (el.type !== "checkbox") return;
     else if (el.dataset.key) settings[el.dataset.key] = el.checked;
     else if (el.dataset.tag) settings.tags[el.dataset.tag] = el.checked;
@@ -321,15 +307,6 @@ ${top.length ? `<table class="dtab"><thead><tr><th>回复了谁</th><th></th><th
   });
 
   let taTimer = null;
-
-  $("radarMinFollowers").addEventListener("input", (e) => {
-    clearTimeout(taTimer);
-    taTimer = setTimeout(() => {
-      const m = String(e.target.value).trim().match(/^([\d.]+)\s*(万|w)?$/i);
-      const n = m ? Number(m[1]) * (m[2] ? 10000 : 1) : NaN;
-      if (settings && n >= 0) { settings.radarMinFollowers = Math.round(n); save(); }
-    }, 400);
-  });
 
   $("rewardRate").addEventListener("input", (e) => {
     clearTimeout(taTimer);

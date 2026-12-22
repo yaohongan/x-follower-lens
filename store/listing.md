@@ -27,7 +27,7 @@ X 不直接显示别人的粉丝数,也看不出一条推文到底火没火。�
 • 自己的单价:每个人单价不同,可在设置里填自己的单价;发放后自动用你的真实单价,还能一键复制不含账号名的校准数据(自愿分享,不自动上传)
 • 本期收益预估:按本期蓝 V 曝光估算原创奖励金额(区间 + 把握高低,并反推最低发放额需要多少曝光),发放后用你自己的真实单价校准并对比估算与实际;没有官方单价,以实际发放为准
 • 原创奖励随状态变化:未达标看进度,审核通过后改看发放周期(下次发放日、本期第几天、本期蓝 V 曝光、发放记录),不足最低发放额时提醒;弹窗数据页的卡片可选择显示哪些
-• 回复机会雷达:时间线里刚发、正在起量、作者粉丝多、方向对口的帖子标 🎯「抢回复」,并做回复复盘(回复了 🎯 帖子的回复平均被看多少次)。只读页面已有的数据,存本机
+• 回复复盘:你发出的回复各被看了多少次,只读页面已有的数据,存本机
 • 推文复盘:个人主页上看这个账号你刷到过的推文——哪几条最好、什么时段发得最好(只用页面里已有的数据)
 • 账号名片:在个人主页一键生成带头像、主页地址和"粉丝质量指数"的图片,三种风格,可下载或复制后直接发到 X
 • 粉丝数徽标:信息流、关注列表、粉丝列表里,每个账号旁边直接显示粉丝数
@@ -61,7 +61,7 @@ FEATURES
 • Your own rate: payout rates differ per creator, so you can enter your own rate per 1,000 verified impressions; after a payout it is calibrated from your actual payout, and you can copy an anonymous calibration sample to share voluntarily (nothing is uploaded automatically)
 • Income estimate: a range (with a confidence level) for this period's reward from your verified impressions, the impressions needed to reach the minimum payout, and calibration against your actual payouts; X publishes no per-impression rate, so actual payouts always win
 • Reward status that follows your state: progress before you qualify, then your payout cycle (next payout date, day of the period, verified impressions so far, payout history) once enabled, with a warning when a period is on track to fall below the minimum payout
-• Reply radar: marks fresh, fast-rising posts from larger accounts in your niche with 🎯, and reviews how your replies to marked posts performed (local only)
+• Reply review: how many views your own replies got (local only)
 • New-follower highlights: on the Notifications page, each new follower shows follower count and tags; big accounts are highlighted (reads notification data already on the page)
 • Following-list analysis: filter/sort the accounts you follow by "does not follow you", "suspected follow-for-follow", "new account"... and export CSV (only what you scrolled into view; stored locally)
 • Post review: on a profile, see which of the posts you have seen did best and which time of day works best (uses page data only)
