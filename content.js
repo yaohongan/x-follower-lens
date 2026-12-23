@@ -1200,11 +1200,14 @@
     for (const a of arts) {
       let vip = false, dim = false;
       if (m && settings.enabled && (settings.replyMark || settings.replyDim)) {
-        const id = tweetIdOf(a);
         const un = XD.userName(a);
         const handle = un && handleOf(un);
         const u = handle && users.get(handle);
-        if (u && id !== m[1]) {
+        // 只有认得出是回复的才画:名字区带发布时间链接、编号不是主帖。主帖的名字区没有时间链接,长文章页的正文也一样;
+        // 按「编号对不上就是回复」来猜,会给整篇文章画一条竖线
+        const link = un && un.querySelector('a[href*="/status/"]');
+        const rid = link && !XD.inQuote(a) && /\/status\/(\d+)/.exec(link.getAttribute("href"));
+        if (u && rid && rid[1] !== m[1]) {
           const list = P.tags(u, stats.get(handle), Date.now(), settings, null);
           vip = settings.replyMark && list.some((t) => t.key === "bigV");
           dim = settings.replyDim && P.shouldDim(list);

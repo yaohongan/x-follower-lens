@@ -27,6 +27,10 @@ tweets=[tw(100,U["main"]),tw(101,U["risky"]),tw(102,U["prot"]),tw(103,U["bigv"])
 page_data=json.dumps({"data":tweets})
 DETAIL='<!doctype html><html><head><meta charset="utf-8"></head><body style="margin:0"><div id=r></div><script>addEventListener("load",function(){document.getElementById("r").innerHTML='+json.dumps("".join(art(100+i,h) for i,h in enumerate(["mainguy","riskyguy","protguy","bigvguy","farmguy","cleanguy"])))+';var x=new XMLHttpRequest();x.open("GET","/i/api/graphql/h/TweetDetail");x.send()})</script></body></html>'
 
+# ---- 长文章页:主帖的名字区没有时间链接,正文里还链了作者自己的另一条帖子 ----
+FOCAL=art(999,"bigvguy").replace('<a href="/bigvguy/status/999"><time>2h</time></a>','').replace('<div role="group">','<div><a href="/bigvguy/status/103">我之前那条</a></div><div role="group">').replace('/status/999/analytics','/status/999/x')
+ARTICLE='<!doctype html><html><head><meta charset="utf-8"></head><body style="margin:0"><div id=r></div><script>addEventListener("load",function(){document.getElementById("r").innerHTML='+json.dumps(FOCAL+art(101,"riskyguy")+art(103,"bigvguy"))+';var x=new XMLHttpRequest();x.open("GET","/i/api/graphql/h/TweetDetail");x.send()})</script></body></html>'
+
 # ---- 3:粉丝列表页 ----
 fol=[]
 fans_spec=[(100,50)]*5+[(2500,300)]*3+[(5000,400)]*4+[(15000,300)]*3+[(40000,100)]*2+[(70000,100)]*1+[(200000,50)]*1+[(1500,1500)]*2   # 共 21 位
@@ -44,6 +48,7 @@ with sync_playwright() as p:
         r.fulfill(status=200,content_type="application/json",body=body)
     ctx.route("https://x.com/i/api/**",api)
     ctx.route("https://x.com/mainguy/status/100",lambda r:r.fulfill(status=200,content_type="text/html",body=DETAIL))
+    ctx.route("https://x.com/bigvguy/status/999",lambda r:r.fulfill(status=200,content_type="text/html",body=ARTICLE))
     ctx.route("https://x.com/owneruser/followers",lambda r:r.fulfill(status=200,content_type="text/html",body=FOL))
     pg=ctx.new_page(); errs=[]; pg.on("pageerror",lambda e:errs.append(str(e)))
     pg.goto("https://x.com/mainguy/status/100"); pg.wait_for_timeout(2500)
@@ -69,6 +74,10 @@ with sync_playwright() as p:
     pop.bring_to_front(); pop.click('input[data-key=replyMark]'); pop.wait_for_timeout(300); pg.bring_to_front(); pg.wait_for_timeout(1200)
     check("关掉高亮:大 V 回复不再高亮",pg.evaluate("!document.querySelector('article.fl-vip')"))
     pop.bring_to_front(); pop.click('input[data-key=replyMark]'); pop.click('input[data-key=replyDim]'); pop.wait_for_timeout(300)
+
+    pg.bring_to_front(); pg.goto("https://x.com/bigvguy/status/999"); pg.wait_for_timeout(2500)
+    cls=pg.evaluate("[...document.querySelectorAll('article')].map(a=>a.classList.contains('fl-vip'))")
+    check("长文章页:正文(主帖)不画竖条,下面大 V 的回复照常高亮",cls==[False,False,True],cls)
 
     check("无页面报错",not errs,errs)
     ctx.close()
