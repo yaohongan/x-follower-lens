@@ -23,10 +23,16 @@ def art(h,tid):
       f'<span style="margin-left:6px"><a href="/{h}/status/{tid}">1小时</a></span></div>'
       f'<div style="width:32px"><button aria-label="更多">…</button></div></div>'
       f'<div dir="auto">tweet text</div><div role="group" aria-label="1 条回复" style="display:flex;flex-direction:row;justify-content:space-between;width:534px;height:20px"><div style="width:142px"><button>r</button></div><div style="width:142px"><button>t</button></div><div style="width:142px"><button>l</button></div><div style="width:108px"><button>g</button><button>b</button><button>s</button></div></div></div></article>')
+def lite(h,tid):
+    # X 的简化版操作栏(新帖子先渲染成这样):没有 role="group",每个按钮外面包一层 data-engagement-action
+    a=art(h,tid).replace(' role="group"','')
+    for k,c in (("reply","r"),("retweet","t"),("like","l")):
+        a=a.replace(f'<div style="width:142px"><button>{c}</button></div>',f'<div data-engagement-action="{k}" style="width:142px"><button>{c}</button></div>')
+    return a
 def li(h): return (f'<li><div role="link"><a href="/{h}"></a><div><div><a href="/{h}"><div><img src="{AV}" width=40 height=40></div></a>'
       f'<div><div><div><span><a href="/{h}"><div dir="auto">{h}</div></a></span><span><a href="/{h}"><span dir="ltr">@{h}</span></a></span></div><button>关注</button></div></div></div></div></div></li>')
 HTML=('<!doctype html><html><body style="margin:20px;font-family:sans-serif"><nav aria-label="主要"><a href="/home">h</a><a aria-label="个人资料" href="/meme">me</a></nav>'
-  f'<main style="width:600px">{art("bigv",1)}{art("farm",2)}<ul>{li("bigv")}{li("farm")}</ul></main><aside style="width:380px"><section><ul>{li("bigv")}</ul></section></aside>'
+  f'<main style="width:600px">{art("bigv",1)}{lite("farm",2)}<ul>{li("bigv")}{li("farm")}</ul></main><aside style="width:380px"><section><ul>{li("bigv")}</ul></section></aside>'
   '<script>var x=new XMLHttpRequest();x.open("GET","https://api.x.com/graphql/abc/HomeTimeline");x.send()</script></body></html>')
 data=json.dumps({"data":[tweet(1,big,100000,6000,created),tweet(2,farm,300,2,created),me]})
 PROF=('<!doctype html><html><body style="margin:20px;font-family:sans-serif"><nav aria-label="主要"><a aria-label="个人资料" href="/meme">me</a></nav><main style="width:600px">'
@@ -34,6 +40,12 @@ PROF=('<!doctype html><html><body style="margin:20px;font-family:sans-serif"><na
   '<div style="display:flex;flex-direction:row;height:36px;align-items:flex-end"><div style="width:36px;height:36px"><button aria-label="更多">…</button></div><div style="width:36px;height:36px"><button>关注</button></div></div></div>'
   '<div><span><h1>bigv</h1></span><span>@bigv</span></div></div>'
   '<script>var x=new XMLHttpRequest();x.open("GET","https://api.x.com/graphql/abc/UserByScreenName");x.send()</script></main></body></html>')
+# 直接打开/刷新页面时,X 把第一屏的接口原文当字符串写进内联脚本(执行完把自己删掉),一个接口请求都不发
+ssr_user=user("ssrguy",88000,100,"Mon Jan 01 00:00:00 +0000 2016")
+ssr_str=json.dumps(json.dumps({"data":[tweet(11,ssr_user,43210,500,created)],"note":"a<b 中文 \\x41 \"q\""},ensure_ascii=False),ensure_ascii=False).replace("<","\\x3C")
+SSR=('<!doctype html><html><body style="margin:20px;font-family:sans-serif"><nav aria-label="主要"><a aria-label="个人资料" href="/meme">me</a></nav>'
+  f'<main style="width:600px">{art("ssrguy",11)}</main>'
+  f'<script>(function(d){{window.__ssr=d}})({ssr_str});document.currentScript.remove()</script></body></html>')
 PROFDATA=json.dumps({"data":{"user":{"result":big}}})
 ok=True
 def check(n,c,e=""):
@@ -51,6 +63,12 @@ with sync_playwright() as p:
     check("第二条推文也出徽标",s[1]["badge"],s[1])
     check("推文流速标出现(没有 <time>、没有 analytics 链接也能放)",s[0]["flow"],s[0])
     check("头像光环出现",s[0]["ring"],s[0])
+    lite_bar="document.querySelectorAll('article')[1].querySelector('[data-engagement-action]').parentElement"
+    lt=pg.evaluate(f"(()=>{{const a=document.querySelectorAll('article')[1],e=a.querySelector('.fl-views');return {{group:!!a.querySelector('[role=group]'),badge:!!a.querySelector('.fl-badge'),ring:!!a.querySelector('.fl-ring'),views:!!e&&e.parentElement==={lite_bar}}}}})()")
+    check("简化版操作栏(没有 role=group)的推文:徽标、头像环、阅读量照样出",not lt["group"] and lt["badge"] and lt["ring"] and lt["views"],lt)
+    pg.evaluate(f"(()=>{{const b={lite_bar},n=b.cloneNode(true);n.querySelectorAll('.fl-views').forEach(x=>x.remove());n.setAttribute('role','group');b.replaceWith(n)}})()"); pg.wait_for_timeout(600)
+    up=pg.evaluate("(()=>{const a=document.querySelectorAll('article')[1],g=a.querySelector('[role=group]');return {n:a.querySelectorAll('.fl-views').length,inBar:!!g.querySelector('.fl-views'),badge:a.querySelectorAll('.fl-badge').length}})()")
+    check("X 把它换成完整版操作栏后:阅读量补回来,且不重复",up["n"]==1 and up["inBar"] and up["badge"]==1,up)
     v=pg.evaluate("[...document.querySelectorAll('article')].map(a=>{const e=a.querySelector('.fl-views'),g=a.querySelector('[role=group]');return e?{text:e.innerText.trim(),inGroup:e.parentElement===g,beforeLast:e.nextElementSibling===g.lastElementChild,n:a.querySelectorAll('.fl-views').length}:null})")
     print(v)
     check("阅读量默认放进操作栏(倒数第二格,Grok/书签/分享那一格前面),只放一个",v[0] and v[0]["inGroup"] and v[0]["beforeLast"] and v[0]["n"]==1,v)
@@ -88,6 +106,11 @@ with sync_playwright() as p:
     cb=pg.evaluate("[...document.querySelectorAll('article')].map(a=>{const b=a.querySelector('.fl-badge');return b?b.innerText.replace(/\\n/g,' '):''})")
     check("刷新后接口没返回数据:见过的账号仍然显示粉丝数徽标(来自本地缓存)",len(cb)==2 and "52万" in cb[0] and "2000" in cb[1],cb)
     ctx.unroute("https://api.x.com/graphql/**"); ctx.route("https://api.x.com/graphql/**",lambda r:r.fulfill(status=200,content_type="application/json",headers={"access-control-allow-origin":"https://x.com"},body=data))
+    ctx.route("https://x.com/ssrguy",lambda r:r.fulfill(status=200,content_type="text/html",body=SSR))
+    pop.bring_to_front(); pop.reload(); pop.wait_for_timeout(600); pop.click('input[data-key=viewsPos][value=bar] + span'); pop.wait_for_timeout(300); pg.bring_to_front()
+    pg.goto("https://x.com/ssrguy"); pg.wait_for_timeout(3000)
+    sr=pg.evaluate("(()=>{const a=document.querySelector('article'),v=a.querySelector('.fl-views'),b=a.querySelector('.fl-badge');return {scripts:document.querySelectorAll('body script').length,views:v?v.innerText.trim():'',badge:b?b.innerText:'',flow:!!a.querySelector('.fl-flow')}})()")
+    check("数据写在网页内联脚本里(没有任何接口请求):第一屏照样出徽标、阅读量、流速标",sr["views"]=="4.32万" and "8.8万" in sr["badge"] and sr["flow"] and sr["scripts"]==0,sr)
     ctx.route("https://x.com/bigv",lambda r:r.fulfill(status=200,content_type="text/html",body=PROF))
     ctx.unroute("https://api.x.com/graphql/**"); ctx.route("https://api.x.com/graphql/**",lambda r:r.fulfill(status=200,content_type="application/json",headers={"access-control-allow-origin":"https://x.com"},body=PROFDATA))
     pg.goto("https://x.com/bigv"); pg.wait_for_timeout(3500)

@@ -48,6 +48,34 @@
   const isAO = (url) => typeof url === "string" && /\/graphql\/[^/]+\/accountOverviewDailyQuery(?:\?|$)/.test(url);
   const emitAO = (t) => { if (typeof t === "string" && t.includes("current_time_series") && t.length < 8e6) window.postMessage({ source: SOURCE, ao: t }, "*"); };
 
+  // 直接打开或刷新个人主页等页面时,X 把第一屏的接口原文当字符串写进内联脚本,一个接口请求都不发(脚本执行完还会删掉自己)。
+  // 只监听请求的话,第一屏什么数据都没有,要往下滚出新请求才有标。这里只读脚本文字里的字符串,按 JSON 解码,不执行任何东西
+  const unescapeJs = (lit) => JSON.parse(lit.replace(/\\(x([0-9a-fA-F]{2})|[\s\S])/g, (m, a, hex) => (hex ? "\\u00" + hex : m)));   // JS 比 JSON 多一种 \x3C 写法
+  const scanScript = (el) => {
+    try {
+      const code = el.textContent;
+      if (!code || (!code.includes("relationship_counts") && !code.includes("followers_count"))) return;
+      for (const lit of code.match(/"(?:[^"\\]+|\\[\s\S])*"/g) || []) {
+        if (!lit.includes("relationship_counts") && !lit.includes("followers_count")) continue;
+        try {
+          const text = unescapeJs(lit);
+          if (text.charCodeAt(0) === 123) emit(text, "");   // 只要 { 开头的整包 JSON
+        } catch (_) {}
+      }
+    } catch (_) {}
+  };
+  if (document.readyState === "loading") {
+    // 脚本节点刚插进来时文字可能还没收全:等它后面出现了别的节点、或它把自己删了,再读
+    const waiting = new Set();
+    const flush = (all) => { for (const s of waiting) if (all || !s.isConnected || s.nextSibling) { waiting.delete(s); scanScript(s); } };
+    const mo = new MutationObserver((muts) => {
+      for (const m of muts) for (const n of m.addedNodes) if (n.nodeName === "SCRIPT" && !n.src) waiting.add(n);
+      flush(false);
+    });
+    mo.observe(document.documentElement, { childList: true, subtree: true });
+    document.addEventListener("DOMContentLoaded", () => { flush(true); mo.disconnect(); }, { once: true });
+  }
+
   const origFetch = window.fetch;
   window.fetch = function (...args) {
     const p = origFetch.apply(this, args);               // X 拿到的就是它自己的 Promise,不多等任何东西

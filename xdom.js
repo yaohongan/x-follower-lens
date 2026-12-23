@@ -2,7 +2,7 @@
 // 为什么要有它:插件以前直接靠 X 的 data-testid 标记找元素(User-Name、UserCell、primaryColumn……)。
 // 2026-12 X 改版,几乎所有 data-testid 都被删了(首页只剩一个搜索框的),插件就什么都找不到,图标全部消失。
 // X 随时可能再改,所以这里不绑死任何一种写法:每个定位函数都是「旧标记还在就用旧的,否则按语义找」。
-// 语义 = 不容易变的东西:article / main / aside / nav / li / [role=group] / [role=tablist] / 指向 /用户名 的链接 / 头像图片地址(profile_images)/ 带 @ 的文字。
+// 语义 = 不容易变的东西:article / main / aside / nav / li / [role=group] / [data-engagement-action] / [role=tablist] / 指向 /用户名 的链接 / 头像图片地址(profile_images)/ 带 @ 的文字。
 // 这个文件只碰 DOM,不碰插件状态,所以也能整段粘到真实页面的控制台里验证。
 (function (root) {
   const PROFILE_RE = /^\/([A-Za-z0-9_]{1,15})$/;
@@ -50,7 +50,10 @@
   }
 
   // ---- 推文 ----
-  const isTweet = (a) => a.matches('[data-testid="tweet"]') || !!a.querySelector('[role="group"]');
+  // 操作栏有两种:完整版带 role="group";简化版(新帖子先渲染成这样,滚动/互动后 X 才换成完整版)没有,
+  // 只能靠每个按钮外面那层 data-engagement-action 认。只认前者的话,简化版的帖子整条不被当成推文,什么标都没有
+  const BAR = '[role="group"], div:has(> [data-engagement-action])';
+  const isTweet = (a) => a.matches('[data-testid="tweet"]') || !!a.querySelector(BAR);
   function tweets(rootEl) {
     return [...(rootEl || document).querySelectorAll("article")].filter(isTweet);
   }
@@ -66,14 +69,14 @@
     if (!h) return null;
     let found = null, e = h.parentElement;
     for (let i = 0; e && e !== article && i < 8; i++, e = e.parentElement) {
-      if (e.querySelector('[role="group"]')) break;
+      if (e.querySelector(BAR)) break;
       if (e.querySelector('a[href*="/status/"]')) { found = e; break; }
     }
     if (found && found.getBoundingClientRect().height > 90) found = null;
     if (!found) {
       e = h.parentElement;
       for (let i = 0; e && e !== article && i < 8; i++, e = e.parentElement) {
-        if (e.querySelector('[role="group"], button, [role="button"]') && e !== h.parentElement) break;
+        if (e.querySelector(`${BAR}, button, [role="button"]`) && e !== h.parentElement) break;
         if (e.getBoundingClientRect().height <= 72) found = e; else break;
       }
     }
@@ -125,7 +128,7 @@
   // 操作栏(回复 / 转帖 / 点赞 / 书签 / 分享)。旧版里面有 /analytics 链接(= X 自己显示阅读量,native);新版没有阅读量了,
   // 按「横向 flex、≥3 个按钮、不高」认。视频播放器的控制条也是 role=group,但按钮少、也不是这个高度
   function actionBar(article) {
-    for (const g of article.querySelectorAll('[role="group"]')) {
+    for (const g of article.querySelectorAll(BAR)) {
       if (g.querySelector('a[href$="/analytics"]')) return { el: g, native: true };
       if (g.querySelectorAll("button").length < 3) continue;
       const cs = getComputedStyle(g);
