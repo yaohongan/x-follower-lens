@@ -46,6 +46,19 @@ ssr_str=json.dumps(json.dumps({"data":[tweet(11,ssr_user,43210,500,created)],"no
 SSR=('<!doctype html><html><body style="margin:20px;font-family:sans-serif"><nav aria-label="主要"><a aria-label="个人资料" href="/meme">me</a></nav>'
   f'<main style="width:600px">{art("ssrguy",11)}</main>'
   f'<script>(function(d){{window.__ssr=d}})({ssr_str});document.currentScript.remove()</script></body></html>')
+# 新版详情页主帖:「头像占位 | 名字列」两栏,真正的头像 + 名字在名字列里、用负外边距拉回左边,右边是一组按钮;发布时间不在头部
+def focal(h):
+    return ('<article><div style="display:flex;flex-direction:column;width:560px"><div style="display:flex;flex-direction:column;gap:12px">'
+      '<div style="display:flex;flex-direction:row;gap:8px;height:40px"><div style="display:flex;flex-direction:column;width:40px;flex:none"></div>'
+      '<div style="display:flex;flex-direction:column;flex:1;min-width:0"><div style="display:flex;flex-direction:row;justify-content:space-between;gap:8px">'
+      f'<div style="display:flex;flex-direction:row;gap:8px;margin-left:-48px;min-width:0"><div style="width:40px;height:40px"><a href="/{h}"><img src="{AV}" width=40 height=40></a></div>'
+      f'<div style="display:flex;flex-direction:column"><span><a href="/{h}">{h}</a></span><span><a href="/{h}"><span dir="ltr">@{h}</span></a></span></div></div>'
+      '<div style="display:flex;flex-direction:row;height:30px"><span><button aria-label="解释这个帖子" style="width:32px;height:32px">G</button></span><button aria-label="更多" style="width:32px;height:32px">…</button></div>'
+      '</div></div></div><div dir="auto">focal text</div></div>'
+      '<div role="group" style="display:flex;flex-direction:row;height:20px"><button>r</button><button>t</button><button>l</button></div></div></article>')
+asahi=user("asahi",2899,100,"Mon Jan 01 00:00:00 +0000 2020")
+FOCAL=('<!doctype html><html><body style="margin:20px;font-family:sans-serif"><nav aria-label="主要"><a aria-label="个人资料" href="/meme">me</a></nav>'
+  f'<main style="width:600px">{focal("asahi")}</main><script>var x=new XMLHttpRequest();x.open("GET","https://api.x.com/graphql/abc/TweetDetail");x.send()</script></body></html>')
 PROFDATA=json.dumps({"data":{"user":{"result":big}}})
 ok=True
 def check(n,c,e=""):
@@ -111,6 +124,14 @@ with sync_playwright() as p:
     pg.goto("https://x.com/ssrguy"); pg.wait_for_timeout(3000)
     sr=pg.evaluate("(()=>{const a=document.querySelector('article'),v=a.querySelector('.fl-views'),b=a.querySelector('.fl-badge');return {scripts:document.querySelectorAll('body script').length,views:v?v.innerText.trim():'',badge:b?b.innerText:'',flow:!!a.querySelector('.fl-flow')}})()")
     check("数据写在网页内联脚本里(没有任何接口请求):第一屏照样出徽标、阅读量、流速标",sr["views"]=="4.32万" and "8.8万" in sr["badge"] and sr["flow"] and sr["scripts"]==0,sr)
+    ctx.unroute("https://api.x.com/graphql/**"); ctx.route("https://api.x.com/graphql/**",lambda r:r.fulfill(status=200,content_type="application/json",headers={"access-control-allow-origin":"https://x.com"},body=json.dumps({"data":[tweet(12,asahi,42000,228,created)]})))
+    ctx.route("https://x.com/asahi/status/12",lambda r:r.fulfill(status=200,content_type="text/html",body=FOCAL))
+    pg.goto("https://x.com/asahi/status/12"); pg.wait_for_timeout(5000)
+    fo=pg.evaluate("""(()=>{const a=document.querySelector('article'),R=a.getBoundingClientRect(),f=a.querySelector('.fl-flow'),p=a.querySelector('.fl-pot'),img=a.querySelector('img').getBoundingClientRect(),
+      nm=a.querySelector('span[dir=ltr]').getBoundingClientRect(),btn=a.querySelector('button[aria-label]').getBoundingClientRect(),box=e=>e&&e.getBoundingClientRect(),l=box(a.querySelector('.fl-line .fl-badge'));
+      const c=[box(p),box(f)].filter(Boolean);return {flow:!!f,pot:!!p,avatarX:Math.round(img.left-R.left),right:Math.round(Math.max(...c.map(r=>r.right))-btn.left),left:Math.round(Math.min(...c.map(r=>r.left))-nm.right),text:f?f.textContent+'|'+(p?p.textContent:''):'',line:l?[Math.round(l.left-R.left),Math.round(l.top-img.bottom)]:null}})()""")
+    check("详情页主帖(头像|名字列两栏):头像名字不被挤走,标在名字右边、按钮左边,不冲出正文栏",fo["flow"] and fo["pot"] and fo["avatarX"]==0 and -12<=fo["right"]<=0 and fo["left"]>=0,fo)
+    check("详情页主帖:粉丝徽标在名字下面,不盖头像",fo["line"] and fo["line"][1]>=-22 and fo["line"][0]>=40,fo["line"])
     ctx.route("https://x.com/bigv",lambda r:r.fulfill(status=200,content_type="text/html",body=PROF))
     ctx.unroute("https://api.x.com/graphql/**"); ctx.route("https://api.x.com/graphql/**",lambda r:r.fulfill(status=200,content_type="application/json",headers={"access-control-allow-origin":"https://x.com"},body=PROFDATA))
     pg.goto("https://x.com/bigv"); pg.wait_for_timeout(3500)

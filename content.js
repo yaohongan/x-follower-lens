@@ -498,14 +498,16 @@
     const host = row && row.parentElement;
     if (!row || !host) return null;
     const rs = getComputedStyle(row), hs = getComputedStyle(host);
-    if (rs.display === "flex" && rs.flexDirection === "row" && hs.flexDirection === "column") return row;
+    // 行里最后一项是「右边的菜单区」,我们的标插在它前面。它要是包着名字区,说明数过头了:
+    // 新版详情页主帖的最外层是「头像 | 名字列」两栏,插进去会插到头像和名字中间,把名字挤到中间、标冲出正文栏
+    if (rs.display === "flex" && rs.flexDirection === "row" && hs.flexDirection === "column" && !row.lastElementChild.contains(un)) return row;
     // 新版结构:名字区(头像+名字+@ID+时间)是头部整行的直接子元素,右边是「更多」菜单按钮。往上找 4 层内的"横向 flex 行,父级纵向 flex,行里有名字区之外的按钮"
     let e = un.parentElement;
     for (let i = 0; e && i < 4; i++, e = e.parentElement) {
       const hst = e.parentElement;
       if (!hst) return null;
       const a = getComputedStyle(e), b = getComputedStyle(hst);
-      if (a.display === "flex" && a.flexDirection === "row" && b.flexDirection === "column" && [...e.querySelectorAll("button")].some((x) => !un.contains(x))) return e;
+      if (a.display === "flex" && a.flexDirection === "row" && b.flexDirection === "column" && !e.lastElementChild.contains(un) && [...e.querySelectorAll("button")].some((x) => !un.contains(x))) return e;
     }
     return null;
   }
