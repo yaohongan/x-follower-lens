@@ -13,7 +13,7 @@ def png(w,h,rgb):
 FULL="第一笔订单来了。\n做出海站第三周，回头看做对的就三件事：\n\n1. 先找有人搜的词，再动手\n2. 一天上线，不打磨\n3. 上线当天就接收款\n\n别等准备好。"
 user={"__typename":"User","rest_id":"u","core":{"screen_name":"example","name":"示例作者 <b>&","created_at":"Mon Jan 01 00:00:00 +0000 2020"},"relationship_counts":{"followers":2000,"following":100},"relationship_perspectives":{},"tweet_counts":{"tweets":100}}
 def tweet(i,text,note=None):
-    t={"__typename":"Tweet","rest_id":str(i),"views":{"count":"32000"},"legacy":{"lang":"zh"},"counts":{"favorite_count":286,"retweet_count":12,"reply_count":43,"quote_count":0},"details":{"created_at_ms":int((time.time()-3600)*1000),"full_text":text},"core":{"user_results":{"result":user}}}
+    t={"__typename":"Tweet","rest_id":str(i),"views":{"count":"32000"},"legacy":{"lang":"zh"},"counts":{"favorite_count":286,"retweet_count":12,"reply_count":43,"quote_count":25},"details":{"created_at_ms":int((time.time()-3600)*1000),"full_text":text},"core":{"user_results":{"result":user}}}
     if note: t["note_tweet"]={"note_tweet_results":{"result":{"text":note}}}
     return t
 AV="https://pbs.twimg.com/profile_images/1/x_normal.jpg"
@@ -68,6 +68,7 @@ with sync_playwright() as p:
     check("作者名里的尖括号按文字显示,不当标签",'示例作者 <b>&' in c["text"],c["text"][:40])
     check("数据行:点赞、阅读、超粉丝量",all(s in c["text"] for s in ("286","3.2万","超粉丝量 16 倍")),c["text"][-80:])
     check("头像转成了 data: 地址",c["imgs"]==["data:image/"],c["imgs"])
+    check("转发数和页面一致(转发 + 引用)","↻ 37" in c["text"],c["text"][-80:])
     ids=pg.evaluate(f"[...{ROOT}.querySelectorAll('button[data-t]')].map(b=>b.dataset.t)")
     check("12 套样式",len(ids)==12,ids)
     for i,t in enumerate(ids):

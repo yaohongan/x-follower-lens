@@ -190,7 +190,7 @@
       createdAt,
       likes,
       replies: num(pick("reply_count")),
-      reposts: num(pick("retweet_count")),
+      reposts: num(pick("retweet_count")) + num(pick("quote_count")),   // X 页面上的「转发」= 转发 + 引用
       tr: translationOf(t),
       article: !!(t.article && t.article.article_results),   // 这条帖子发的是长文章(不做截图)
       // 全文:长推在 full_text 里只有开头,完整的在 note_tweet 里(截图要用)
