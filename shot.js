@@ -5,6 +5,18 @@
   const W = 540, MIN_H = 675, S = 2;
   const esc = (s) => String(s == null ? "" : s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 
+  // 用表情开头的行(💰 靠…赚了…)分成两栏:换行后和文字对齐,不会顶到表情下面
+  const EMOJI_LINE = /^((?:\p{Regional_Indicator}{2}|[0-9#*]\uFE0F?\u20E3|\p{Extended_Pictographic}(?:\uFE0F|\p{Emoji_Modifier}|\u200D\p{Extended_Pictographic})*))[ \t]*(\S.*)$/u;
+  function lines(list) {
+    let out = "", plain = false;
+    for (const l of list) {
+      const m = EMOJI_LINE.exec(l);
+      if (m) { out += `<span class="em"><span class="ei">${esc(m[1])}</span><span class="tx">${esc(m[2])}</span></span>`; plain = false; }
+      else { out += (plain ? "\n" : "") + esc(l); plain = true; }   // 两栏的行自己会换行,只有两行普通文字之间要补换行符
+    }
+    return out;
+  }
+
   // ---------- 读内容 ----------
   // 元素里的文字:表情有时是 <img alt>,换行是 <br> 或 \n
   function textOf(el) {
@@ -197,6 +209,7 @@ li{font-weight:700;margin:12px 0;align-items:center}.mk{width:34px;height:34px;l
 .cv .title{font-weight:900;line-height:1.28;margin-top:24px;word-break:break-word}
 .cv p{margin-top:14px;white-space:pre-wrap;word-break:break-word}
 .cv ul{list-style:none;margin-top:14px}.cv li{display:flex;gap:12px;align-items:baseline;word-break:break-word}.mk{flex:none}.tx{min-width:0}
+.cv .em{display:flex;align-items:baseline;gap:.4em}.ei{flex:none}
 .cv .media{display:grid;grid-template-columns:1fr 1fr;gap:6px;margin-top:18px}.media img{width:100%;height:170px;object-fit:cover;border-radius:12px;display:block}.media.one{display:block}.media.one img{height:auto;max-height:520px}.media.three img:first-child{grid-column:span 2;height:220px}
 .cv .quote{margin-top:16px;padding:12px 14px;border:1px solid rgba(128,128,128,.34);border-radius:14px;font-size:.84em;line-height:1.55}.quote b{margin-right:6px}.quote span{opacity:.65}.cv .quote p{margin-top:4px;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:8;overflow:hidden}
 .cv .end{font-weight:900;font-size:20px;margin-top:22px}
@@ -224,7 +237,7 @@ li{font-weight:700;margin:12px 0;align-items:center}.mk{width:34px;height:34px;l
     const who = `<div class="who"><div class="av">${av}</div><div><div class="nm">${esc(d.name || d.handle)}</div><div class="hd">@${esc(d.handle)}</div></div></div>`;
     const body = blocks.map((b) => b.items
       ? `<ul>${b.items.map((x, i) => `<li><span class="mk">${t.marker(i)}</span><span class="tx">${esc(x)}</span></li>`).join("")}</ul>`
-      : `<p>${esc(b.lines.join("\n"))}</p>`).join("");
+      : `<p>${lines(b.lines)}</p>`).join("");
     const media = d.media && d.media.length ? `<div class="media${d.media.length === 1 ? " one" : d.media.length === 3 ? " three" : ""}">${d.media.map((m) => `<img src="${esc(m)}" alt=""/>`).join("")}</div>` : "";
     const q = d.quote ? `<div class="quote"><b>${esc(d.quote.name)}</b><span>${esc(d.quote.handle)}</span><p>${esc(d.quote.text)}</p></div>` : "";
     const tail = (end ? `<div class="end">${esc(end)}</div>` : "") + statLine(d, showData);

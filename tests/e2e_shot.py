@@ -114,6 +114,9 @@ with sync_playwright() as p:
     check("引用的是长文章:标题和摘要进引用框","长文标题" in (c["quote"] or "") and "长文摘要内容" in c["quote"] and "长文作者" in c["quote"],c["quote"])
     pg.keyboard.press("Escape")
     open_shot(4); c=card()
+    em=pg.evaluate(f"[...{ROOT}.querySelectorAll('.stage .em')].map(e=>({{icon:e.firstElementChild.textContent,indent:e.lastElementChild.offsetLeft>e.firstElementChild.offsetLeft+8}}))")
+    check("表情开头的行分两栏,换行后和文字对齐",[e["icon"] for e in em]==["💰","⛔️"] and all(e["indent"] for e in em),em)
+    download("emoji")
     check("X 翻译过的帖子:截译文(折叠的用完整译文),不是英文原文","0 次会议，这行只有完整译文里有" in c["text"] and "solo entrepreneur" not in c["text"] and c["title"]=="2026，作为一名独立创业者",c["text"][:80])
     pg.keyboard.press("Escape")
     eid=ctx.service_workers[0].url.split("/")[2] if ctx.service_workers else ctx.wait_for_event("serviceworker").url.split("/")[2]
