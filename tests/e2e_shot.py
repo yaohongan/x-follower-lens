@@ -1,0 +1,94 @@
+# -*- coding: utf-8 -*-
+"""推文截图:操作栏有相机按钮;弹窗里 12 套样式都能真的导出 PNG;长推用接口里的全文;开关能关掉。
+运行:python3 tests/e2e_shot.py  (设 SHOT_OUT=目录 可以把导出的图留下来看)"""
+import base64, json, os, struct, tempfile, time, zlib
+from playwright.sync_api import sync_playwright
+EXT=os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+EXE=os.environ.get("CHROMIUM","/Users/yaohongan/Library/Caches/ms-playwright/chromium-1248/chrome-mac-arm64/Google Chrome for Testing.app/Contents/MacOS/Google Chrome for Testing")
+OUT=os.environ.get("SHOT_OUT") or tempfile.mkdtemp()
+def png(w,h,rgb):
+    raw=b"".join(b"\x00"+bytes(c for x in range(w) for c in (rgb[0],(rgb[1]+x*120//w)%256,(rgb[2]+y*120//h)%256)) for y in range(h))
+    chunk=lambda t,d: struct.pack(">I",len(d))+t+d+struct.pack(">I",zlib.crc32(t+d))
+    return b"\x89PNG\r\n\x1a\n"+chunk(b"IHDR",struct.pack(">IIBBBBB",w,h,8,2,0,0,0))+chunk(b"IDAT",zlib.compress(raw))+chunk(b"IEND",b"")
+FULL="第一笔订单来了。\n做出海站第三周，回头看做对的就三件事：\n\n1. 先找有人搜的词，再动手\n2. 一天上线，不打磨\n3. 上线当天就接收款\n\n别等准备好。"
+user={"__typename":"User","rest_id":"u","core":{"screen_name":"example","name":"示例作者 <b>&","created_at":"Mon Jan 01 00:00:00 +0000 2020"},"relationship_counts":{"followers":2000,"following":100},"relationship_perspectives":{},"tweet_counts":{"tweets":100}}
+def tweet(i,text,note=None):
+    t={"__typename":"Tweet","rest_id":str(i),"views":{"count":"32000"},"legacy":{"lang":"zh"},"counts":{"favorite_count":286,"retweet_count":12,"reply_count":43,"quote_count":0},"details":{"created_at_ms":int((time.time()-3600)*1000),"full_text":text},"core":{"user_results":{"result":user}}}
+    if note: t["note_tweet"]={"note_tweet_results":{"result":{"text":note}}}
+    return t
+AV="https://pbs.twimg.com/profile_images/1/x_normal.jpg"
+def art(tid,body,extra=""):
+    return (f'<article role="none"><div style="display:flex;flex-direction:column;width:560px"><div style="display:flex;height:40px"><a href="/example"><img src="{AV}" width=40 height=40></a>'
+      f'<span><a href="/example">示例作者</a></span><span><a href="/example"><span dir="ltr">@example</span></a></span><span><a href="/example/status/{tid}">1小时</a></span></div>{body}{extra}'
+      '<div role="group" style="display:flex;flex-direction:row;justify-content:space-between;width:534px;height:20px"><div><button>r</button></div><div><button>t</button></div><div><button>l</button></div><div><button>g</button><button>b</button><button>s</button></div></div></div></article>')
+body1=f'<div dir="auto" lang="zh" style="white-space:pre-wrap">{FULL}</div>'
+body2='<div><div dir="auto" lang="zh"><span>这是一条长推的开头…</span><button lang="zh-cn">显示更多</button></div></div>'
+MEDIA='<div><img src="https://pbs.twimg.com/media/aaa?format=png&amp;name=small" width=300></div>'
+QUOTE=('<div data-slot="embedded-tweet-frame"><div dir="auto">被引用的人</div><span dir="ltr">@quoted</span><div dir="auto" lang="zh">被引用帖子的正文。</div>'
+       '<img src="https://pbs.twimg.com/media/quoteimg?format=png&amp;name=small" width=100></div>')
+ARTICLEQ=('<div data-slot="embedded-tweet-frame"><div dir="auto">长文作者</div><span dir="ltr">@writer</span><div>文章</div><div dir="auto">长文标题</div><div dir="auto">长文摘要内容</div></div>')
+LONG="长推开头。\n"+"\n\n".join(f"第 {i} 段：这是只有接口全文里才有的内容，用来确认截图拿到的是完整版本。" for i in range(1,9))+"\nhttps://t.co/abc123"
+HTML=('<!doctype html><html><head><meta charset="utf-8"></head><body style="margin:20px;font-family:sans-serif"><nav aria-label="主要"><a aria-label="个人资料" href="/meme">me</a></nav>'
+  f'<main style="width:600px">{art(1,body1)}{art(2,body2)}{art(3,body1,MEDIA+QUOTE)}{art(4,body1,ARTICLEQ)}</main>'
+  '<script>var x=new XMLHttpRequest();x.open("GET","https://api.x.com/graphql/abc/HomeTimeline");x.send()</script></body></html>')
+data=json.dumps({"data":[tweet(1,FULL),tweet(2,"这是一条长推的开头…",LONG),tweet(3,FULL),tweet(4,FULL)]})
+ok=True
+def check(n,c,e=""):
+    global ok; ok&=bool(c); print(("PASS " if c else "FAIL ")+n,e)
+ROOT="document.getElementById('fl-shot-modal').shadowRoot"
+def poll(pg,js,sec=15):
+    for _ in range(int(sec*10)):
+        if pg.evaluate(js): return True
+        pg.wait_for_timeout(100)
+    return False
+with sync_playwright() as p:
+    ctx=p.chromium.launch_persistent_context(tempfile.mkdtemp(),executable_path=EXE,headless=True,accept_downloads=True,args=[f"--disable-extensions-except={EXT}",f"--load-extension={EXT}"],viewport={"width":1200,"height":800})
+    ctx.route("https://api.x.com/graphql/**",lambda r:r.fulfill(status=200,content_type="application/json",headers={"access-control-allow-origin":"https://x.com"},body=data))
+    ctx.route("https://pbs.twimg.com/**",lambda r:r.fulfill(status=200,content_type="image/png",headers={"access-control-allow-origin":"*"},body=png(320,200,(90,60,40))))
+    ctx.route("https://x.com/home",lambda r:r.fulfill(status=200,content_type="text/html",body=HTML))
+    pg=ctx.new_page(); errs=[]; pg.on("pageerror",lambda e:errs.append(str(e)))
+    pg.goto("https://x.com/home"); pg.wait_for_timeout(3000)
+    n=pg.evaluate("[...document.querySelectorAll('article')].map(a=>a.querySelectorAll('.fl-shot').length)")
+    check("每条推文操作栏里有且只有一个截图按钮",n==[1,1,1,1],n)
+    def open_shot(i):
+        pg.click(f"article >> nth={i} >> .fl-shot"); return poll(pg,f"!!{ROOT}.querySelector('[data-a=dl]:not([disabled])') && !!{ROOT}.querySelector('.stage .cv')")
+    def card(): return pg.evaluate(f"(()=>{{const c={ROOT}.querySelector('.stage .cv');return {{text:c.innerText,title:(c.querySelector('.title')||{{}}).innerText,li:c.querySelectorAll('li').length,end:(c.querySelector('.end')||{{}}).innerText,imgs:[...c.querySelectorAll('img')].map(i=>i.src.slice(0,11)),quote:(c.querySelector('.quote')||{{}}).innerText,h:c.offsetHeight,over:c.scrollWidth>c.clientWidth+1}}}})()")
+    def download(name):
+        with pg.expect_download(timeout=20000) as d: pg.click("#fl-shot-modal [data-a=dl]")
+        path=os.path.join(OUT,name+".png"); d.value.save_as(path); b=open(path,"rb").read()
+        return struct.unpack(">II",b[16:24]), len(b)
+    check("弹窗打开",open_shot(0))
+    c=card()
+    check("第一句当大标题、清单认成 3 条、末行当结尾句",c["title"]=="第一笔订单来了" and c["li"]==3 and c["end"]=="别等准备好。",c)
+    check("作者名里的尖括号按文字显示,不当标签",'示例作者 <b>&' in c["text"],c["text"][:40])
+    check("数据行:点赞、阅读、超粉丝量",all(s in c["text"] for s in ("286","3.2万","超粉丝量 16 倍")),c["text"][-80:])
+    check("头像转成了 data: 地址",c["imgs"]==["data:image/"],c["imgs"])
+    ids=pg.evaluate(f"[...{ROOT}.querySelectorAll('button[data-t]')].map(b=>b.dataset.t)")
+    check("12 套样式",len(ids)==12,ids)
+    for i,t in enumerate(ids):
+        pg.click(f"#fl-shot-modal button[data-t={t}]"); pg.wait_for_timeout(150)
+        h=card()["h"]; size,bytes_=download(f"{i+1:02d}_{t}")
+        check(f"样式 {t} 导出 PNG",size[0]==1080 and abs(size[1]-h*2)<=2 and bytes_>20000,(size,h,bytes_))
+    pg.click("#fl-shot-modal input.data"); pg.wait_for_timeout(200)
+    check("取消勾选后图上没有点赞数据","286" not in card()["text"])
+    pg.click("#fl-shot-modal input.data"); pg.keyboard.press("Escape")
+    check("Esc 关闭弹窗",pg.evaluate("!document.getElementById('fl-shot-modal')"))
+    open_shot(1); c=card()
+    check("长推:用接口里的全文,去掉结尾短链",  "第 8 段" in c["text"] and "t.co" not in c["text"],c["text"][:60])
+    download("long"); pg.keyboard.press("Escape")
+    open_shot(2); c=card()
+    check("配图和引用帖都进了图,引用帖的图不混进配图",len(c["imgs"])==2 and "被引用帖子的正文" in (c["quote"] or "") and "@quoted" in c["quote"],c)
+    for t in ("polaroid","magazine","cream"):
+        pg.click(f"#fl-shot-modal button[data-t={t}]"); pg.wait_for_timeout(200); download("media_"+t)
+    pg.screenshot(path=os.path.join(OUT,"modal.png"))
+    pg.keyboard.press("Escape")
+    open_shot(3); c=card()
+    check("引用的是长文章:标题和摘要进引用框","长文标题" in (c["quote"] or "") and "长文摘要内容" in c["quote"] and "长文作者" in c["quote"],c["quote"])
+    pg.keyboard.press("Escape")
+    eid=ctx.service_workers[0].url.split("/")[2] if ctx.service_workers else ctx.wait_for_event("serviceworker").url.split("/")[2]
+    pop=ctx.new_page(); pop.goto(f"chrome-extension://{eid}/popup.html?all=1"); pop.wait_for_timeout(600)
+    pop.click('input[data-key=shotBtn]'); pop.wait_for_timeout(300); pg.bring_to_front()
+    check("弹窗里关掉开关,按钮消失",poll(pg,"!document.querySelector('.fl-shot')",6))
+    check("页面没有 JS 错误",not errs,errs)
+    ctx.close()
+print("ALL PASS" if ok else "SOME FAILED"); raise SystemExit(0 if ok else 1)

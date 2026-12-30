@@ -82,7 +82,7 @@ with sync_playwright() as p:
     pg.evaluate(f"(()=>{{const b={lite_bar},n=b.cloneNode(true);n.querySelectorAll('.fl-views').forEach(x=>x.remove());n.setAttribute('role','group');b.replaceWith(n)}})()"); pg.wait_for_timeout(600)
     up=pg.evaluate("(()=>{const a=document.querySelectorAll('article')[1],g=a.querySelector('[role=group]');return {n:a.querySelectorAll('.fl-views').length,inBar:!!g.querySelector('.fl-views'),badge:a.querySelectorAll('.fl-badge').length}})()")
     check("X 把它换成完整版操作栏后:阅读量补回来,且不重复",up["n"]==1 and up["inBar"] and up["badge"]==1,up)
-    v=pg.evaluate("[...document.querySelectorAll('article')].map(a=>{const e=a.querySelector('.fl-views'),g=a.querySelector('[role=group]');return e?{text:e.innerText.trim(),inGroup:e.parentElement===g,beforeLast:e.nextElementSibling===g.lastElementChild,n:a.querySelectorAll('.fl-views').length}:null})")
+    v=pg.evaluate("[...document.querySelectorAll('article')].map(a=>{const e=a.querySelector('.fl-views'),g=a.querySelector('[role=group]');return e?{text:e.innerText.trim(),inGroup:e.parentElement===g,beforeLast:(e.nextElementSibling.classList.contains('fl-shot')?e.nextElementSibling.nextElementSibling:e.nextElementSibling)===g.lastElementChild,n:a.querySelectorAll('.fl-views').length}:null})")
     print(v)
     check("阅读量默认放进操作栏(倒数第二格,Grok/书签/分享那一格前面),只放一个",v[0] and v[0]["inGroup"] and v[0]["beforeLast"] and v[0]["n"]==1,v)
     check("阅读量文字:10 万次显示成「10万」;300 次显示「300」",v[0]["text"]=="10万" and v[1]["text"]=="300",[x and x["text"] for x in v])

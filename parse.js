@@ -13,6 +13,7 @@
     flow: true,           // 推文流速标注(每小时浏览量)
     flowMode: "abs",      // abs 绝对流速 / rel 相对流速(按粉丝量折算)
     cardBtn: true,        // 个人主页上显示「生成名片」按钮
+    shotBtn: true,        // 每条推文操作栏里的「截图」按钮
     replyMark: true,      // 评论区:大 V 回复高亮
     replyDim: false,      // 评论区:疑似互粉号/低活跃号的回复淡化(默认关)
     cardsHidden: "",     // 弹窗「数据」页里隐藏的卡片 id(逗号分隔):reward / daily / replies / followers
@@ -174,6 +175,9 @@
       createdAt,
       likes,
       replies: num(pick("reply_count")),
+      reposts: num(pick("retweet_count")),
+      // 全文:长推在 full_text 里只有开头,完整的在 note_tweet 里(截图要用)
+      full: (((t.note_tweet || details.note_tweet || {}).note_tweet_results || {}).result || {}).text || full,
       replyTo: legacy.in_reply_to_status_id_str || rt || null,   // 这条本身是回复(回复的回复不值得去抢)
       text: full && !/^RT @/.test(full) ? full : "",   // 转推的正文不是作者写的,不算
       interactions:

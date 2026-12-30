@@ -1,6 +1,6 @@
 # 隐私政策 / Privacy Policy
 
-**粉丝透镜 Follower Lens** · 最后更新:2026-12-22
+**粉丝透镜 Follower Lens** · 最后更新:2026-12-30
 
 ## 中文
 
@@ -28,7 +28,7 @@
 
 ### 它不会做什么
 - 不向任何服务器发送数据,不含任何统计、广告或跟踪代码。
-- 不主动向 X 或其它网站发起数据请求,只读取页面本来就在收发的数据。**唯一的例外**:你点击个人主页上的「生成账号名片」时,会读取该账号的头像图片(来自 X 自己的图片服务器,和页面上显示的是同一张),只用于在你的浏览器里画这张图,不上传任何东西。名片的下载和复制都在本地完成。
+- 不主动向 X 或其它网站发起数据请求,只读取页面本来就在收发的数据。**唯一的例外**:你点击个人主页上的「生成账号名片」时,会读取该账号的头像图片(来自 X 自己的图片服务器,和页面上显示的是同一张),只用于在你的浏览器里画这张图,不上传任何东西。名片的下载和复制都在本地完成。点帖子下面的相机按钮做**推文截图**时同理:读取这条帖子的头像和配图(同样来自 X 的图片服务器),图片在本地生成,不上传。
 - 「每天自动更新」默认开启(可在设置里关闭):扩展会在你每天第一次打开 X 之后,在后台打开「原创内容奖励」页和「账号分析」页(不抢焦点),等 X 页面自己加载完、读到数据后自动关闭,每天最多 4 次。这两个页面和你自己打开的一模一样,请求都是 X 页面自己发的;扩展本身不发请求,也不读取、不使用你的登录凭据。
 - 不读取你的密码、私信、Cookie 或登录凭据。
 - 不使用远程托管的代码,所有代码都在安装包里。
@@ -52,7 +52,7 @@
 
 **What it stores.** Everything below stays in your browser (`chrome.storage.local` and the extension's own IndexedDB) and never leaves your device: your settings; public numbers of accounts you have seen (up to 2,000, so badges survive a reload); follower-count history (up to 3,000 accounts, 40 points each); your reward progress, daily impressions, payout history and the rate you enter; your reply review (60 days). You can clear the history in the popup; uninstalling removes everything.
 
-**What it does not do.** It sends no data to any server and contains no analytics, ads, or trackers. It reads data the page already receives and makes no data requests of its own, with two exceptions: creating an account card loads that account's avatar image from X, and the daily auto-update (on by default, can be turned off) opens your X rewards and analytics pages in the background and closes them when read. It does not read passwords, direct messages, cookies, or credentials. It uses no remotely hosted code.
+**What it does not do.** It sends no data to any server and contains no analytics, ads, or trackers. It reads data the page already receives and makes no data requests of its own, with two exceptions: creating an account card or a tweet screenshot loads that avatar and the tweet's images from X's image server, and the daily auto-update (on by default, can be turned off) opens your X rewards and analytics pages in the background and closes them when read. It does not read passwords, direct messages, cookies, or credentials. It uses no remotely hosted code.
 
 **Permissions.** `storage` (settings and history), `alarms` (the daily auto-update), content scripts on `x.com` / `twitter.com` / `pro.x.com`, and `scripting` plus host access to those same three sites, used only to load the extension's own bundled scripts into already-open X tabs after an install or update.
 

@@ -388,7 +388,8 @@
         if (obs.length > 8) obs.shift();
       }
       // promoted 一旦见过就记住:同一条推文从别的接口(主页、详情页)再拿到时不带广告标记,但播放量里照样有买来的那部分
-      tweetInfo.set(t.id, { views: t.views, likes: t.likes, promoted: !!(t.promoted || (prevInfo && prevInfo.promoted)), createdAt: t.createdAt, author: t.author, obs, replies: t.replies, replyTo: t.replyTo });
+      tweetInfo.set(t.id, { views: t.views, likes: t.likes, promoted: !!(t.promoted || (prevInfo && prevInfo.promoted)), createdAt: t.createdAt, author: t.author, obs, replies: t.replies, replyTo: t.replyTo,
+        reposts: t.reposts, full: prevInfo && prevInfo.full && prevInfo.full.length > t.full.length ? prevInfo.full : t.full });
       if (myReplyIds.has(t.id) && t.views > 0) { replyViewQ.set(t.id, t.views); histDirty = true; scheduleSave(); }   // 你自己的回复又刷到了:更新它被看了多少次
       let ai = authorTweets.get(t.author);
       if (!ai) authorTweets.set(t.author, (ai = new Map()));
@@ -1180,7 +1181,7 @@
     const listed = settings.enabled && !detail && info && info.views >= 1;
     let host = null, ref = null;
     if (listed && pos === "header") { const slot = XD.timeSlot(article); if (slot && slot.parentElement) { host = slot.parentElement; ref = slot.nextSibling; } }
-    else if (listed && pos === "bar") { const bar = XD.actionBar(article); if (bar && !bar.native) { host = bar.el; ref = host.lastElementChild; } }
+    else if (listed && pos === "bar") { const bar = XD.actionBar(article); if (bar && !bar.native) { host = bar.el; ref = host.querySelector(":scope > .fl-shot") || host.lastElementChild; } }
     if (!host) { if (old) old.remove(); return; }
     const text = P.fmt(info.views);
     const sig = pos + "|" + text;
@@ -1193,6 +1194,39 @@
     el.innerHTML = EYE + "<i></i>";
     el.lastChild.textContent = text;
     host.insertBefore(el, ref && ref.parentNode === host ? ref : null);
+  }
+
+  // ---------- 帖子截图:操作栏里一个相机按钮,点开排成图片(画图在 shot.js) ----------
+  const CAMERA = '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 8h3l1.6-2.5h6.8L17 8h3a1 1 0 011 1v9a1 1 0 01-1 1H4a1 1 0 01-1-1V9a1 1 0 011-1z"/><circle cx="12" cy="13" r="3.5"/></svg>';
+  function decorateShot(article) {
+    const old = article.querySelector(".fl-shot");
+    const bar = settings.enabled && settings.shotBtn ? XD.actionBar(article) : null;
+    if (!bar) { if (old) old.remove(); return; }
+    if (old && old.parentElement === bar.el) return;
+    if (old) old.remove();
+    const b = document.createElement("button");
+    b.type = "button"; b.className = "fl-shot"; b.title = "截图分享"; b.setAttribute("aria-label", "截图分享");
+    b.innerHTML = CAMERA;
+    b.addEventListener("click", (e) => { e.preventDefault(); e.stopPropagation(); hideTip(); openShot(article); });
+    bar.el.insertBefore(b, bar.el.lastElementChild);
+  }
+  function openShot(article) {
+    const un = XD.userName(article);
+    const id = tweetIdOf(article), info = (id && tweetInfo.get(id)) || {};
+    const handle = (un && handleOf(un)) || info.author;
+    if (!handle) return;
+    const u = users.get(handle) || {};
+    const got = window.FollowerLensShot.collect(article, info.full);
+    const av = XD.avatarOf(article), img = av && av.el.querySelector("img");
+    const avatar = String((img && img.src) || u.avatar || "").replace(/_(normal|bigger|200x200|reasonably_small|mini|x96)(\.[a-z]+)$/i, "_200x200$2");
+    const t = info.createdAt ? new Date(info.createdAt) : null, two = (n) => String(n).padStart(2, "0"), day = t || new Date();
+    window.FollowerLensShot.open({
+      ...got, handle, name: u.name || handle, avatar,
+      stats: { likes: info.likes, reposts: info.reposts, replies: info.replies, views: info.views, followers: u.followers },
+      date: t ? `${t.getFullYear()}年${t.getMonth() + 1}月${t.getDate()}日` : "",
+      dateEn: day.toLocaleDateString("en-US", { month: "short", year: "numeric" }),
+      stamp: `'${two(day.getFullYear() % 100)} ${two(day.getMonth() + 1)} ${two(day.getDate())}`,
+    });
   }
 
   // 低粉爆款:说的是"相对作者的粉丝数爆了",所以挂在粉丝数徽标里、紧跟「N 粉丝」,读帖子开头就能看到
@@ -1433,6 +1467,7 @@
 
   function cleanup() {
     document.querySelectorAll(".fl-card-btn").forEach((n) => n.remove()); closeCard();
+    document.querySelectorAll(".fl-shot").forEach((n) => n.remove()); window.FollowerLensShot.close();
     document.querySelectorAll(".fl-ring, .fl-ring-badge, .fl-avx").forEach((r) => r.remove());
     document.documentElement.classList.remove("fl-hide-foreign");
     document.querySelectorAll(".fl-flow, .fl-pot, .fl-views").forEach((f) => f.remove());
@@ -1484,6 +1519,7 @@
     for (const a of arts) { const un = XD.userName(a); if (un) decorateTweet(un); }
     arts.forEach(decorateAvatar);
     arts.forEach(decorateViews);
+    arts.forEach(decorateShot);
     XD.userCells().forEach((cell) => decorateCell(cell, XD.cellAnchor(cell)));
     markReplies(arts);
     ensureCardBtn();
@@ -1502,8 +1538,8 @@
 
   // 只关心推文和用户行的变化。我们自己插入的东西、页面上无关区域的变动(计时器、悬停、视频进度……)一律忽略。
   const REL = 'article, li, h1, [data-testid="cellInnerDiv"], [data-testid="UserCell"], [data-testid="UserName"]';
-  function isOurs(n) { return n.nodeType === 1 && (n.id === "fl-tip" || n.id === "fl-hud" || n.id === "fl-card-modal" || (typeof n.className === "string" && n.className.includes("fl-"))); }
-  const OURS_SEL = ".fl-badge, .fl-views, .fl-rev-btn, #fl-fans-modal, .fl-flow, .fl-pot, .fl-ring, .fl-ring-badge, .fl-line, .fl-avx, .fl-card-btn, #fl-card-modal, #fl-tip, #fl-hud";   // 明确的类名选择器,比 [class*="fl-"] 快得多
+  function isOurs(n) { return n.nodeType === 1 && (n.id === "fl-tip" || n.id === "fl-hud" || n.id === "fl-card-modal" || n.id === "fl-shot-modal" || (typeof n.className === "string" && n.className.includes("fl-"))); }
+  const OURS_SEL = ".fl-badge, .fl-views, .fl-rev-btn, #fl-fans-modal, .fl-flow, .fl-pot, .fl-ring, .fl-ring-badge, .fl-line, .fl-avx, .fl-card-btn, #fl-card-modal, .fl-shot, #fl-shot-modal, #fl-tip, #fl-hud";   // 明确的类名选择器,比 [class*="fl-"] 快得多
   new MutationObserver((muts) => {
     const t0 = performance.now();
     try { onMutations(muts); } finally { perf.mutMs += performance.now() - t0; perf.mutCalls++; }
