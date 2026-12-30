@@ -59,6 +59,11 @@ def focal(h):
 asahi=user("asahi",2899,100,"Mon Jan 01 00:00:00 +0000 2020")
 FOCAL=('<!doctype html><html><body style="margin:20px;font-family:sans-serif"><nav aria-label="主要"><a aria-label="个人资料" href="/meme">me</a></nav>'
   f'<main style="width:600px">{focal("asahi")}</main><script>var x=new XMLHttpRequest();x.open("GET","https://api.x.com/graphql/abc/TweetDetail");x.send()</script></body></html>')
+# 2026-12-30 起的写法:第一屏数据是一个纯 JSON 脚本块
+ssr2_user=user("jsonguy",66000,100,"Mon Jan 01 00:00:00 +0000 2016")
+ssr2=json.dumps([{"kind":1,"requestId":1,"key":"k","result":{"kind":1,"value":{"data":[tweet(21,ssr2_user,54321,500,created)]}}}],ensure_ascii=False).replace("<","\\u003c")
+SSR2=('<!doctype html><html><head><meta charset="utf-8"></head><body style="margin:20px;font-family:sans-serif"><nav aria-label="主要"><a aria-label="个人资料" href="/meme">me</a></nav>'
+  f'<main style="width:600px">{art("jsonguy",21)}</main><script type="application/json" data-graphql-request-stream>{ssr2}</script></body></html>')
 PROFDATA=json.dumps({"data":{"user":{"result":big}}})
 ok=True
 def check(n,c,e=""):
@@ -124,6 +129,11 @@ with sync_playwright() as p:
     pg.goto("https://x.com/ssrguy"); pg.wait_for_timeout(3000)
     sr=pg.evaluate("(()=>{const a=document.querySelector('article'),v=a.querySelector('.fl-views'),b=a.querySelector('.fl-badge');return {scripts:document.querySelectorAll('body script').length,views:v?v.innerText.trim():'',badge:b?b.innerText:'',flow:!!a.querySelector('.fl-flow')}})()")
     check("数据写在网页内联脚本里(没有任何接口请求):第一屏照样出徽标、阅读量、流速标",sr["views"]=="4.32万" and "8.8万" in sr["badge"] and sr["flow"] and sr["scripts"]==0,sr)
+    ctx.unroute("https://api.x.com/graphql/**"); ctx.route("https://api.x.com/graphql/**",lambda r:r.fulfill(status=200,content_type="application/json",headers={"access-control-allow-origin":"https://x.com"},body=json.dumps({"data":[]})))
+    ctx.route("https://x.com/jsonguy",lambda r:r.fulfill(status=200,content_type="text/html",body=SSR2))
+    pg.goto("https://x.com/jsonguy"); pg.wait_for_timeout(3000)
+    sj=pg.evaluate("(()=>{const a=document.querySelector('article'),v=a.querySelector('.fl-views'),b=a.querySelector('.fl-badge');return {views:v?v.innerText.trim():'',badge:b?b.innerText:'',flow:!!a.querySelector('.fl-flow')}})()")
+    check("第一屏数据是纯 JSON 脚本块(新写法):照样出徽标、阅读量、流速标",sj["views"]=="5.43万" and "6.6万" in sj["badge"] and sj["flow"],sj)
     ctx.unroute("https://api.x.com/graphql/**"); ctx.route("https://api.x.com/graphql/**",lambda r:r.fulfill(status=200,content_type="application/json",headers={"access-control-allow-origin":"https://x.com"},body=json.dumps({"data":[tweet(12,asahi,42000,228,created)]})))
     ctx.route("https://x.com/asahi/status/12",lambda r:r.fulfill(status=200,content_type="text/html",body=FOCAL))
     pg.goto("https://x.com/asahi/status/12"); pg.wait_for_timeout(5000)

@@ -55,6 +55,8 @@
     try {
       const code = el.textContent;
       if (!code || (!code.includes("relationship_counts") && !code.includes("followers_count"))) return;
+      // 2026-12-30 起:第一屏数据放在纯 JSON 脚本块里(type="application/json"),整段直接就是数据
+      if (el.type === "application/json") { if (code.length < 8e6) emit(code, ""); return; }
       for (const lit of code.match(/"(?:[^"\\]+|\\[\s\S])*"/g) || []) {
         if (!lit.includes("relationship_counts") && !lit.includes("followers_count")) continue;
         try {
@@ -74,6 +76,9 @@
     });
     mo.observe(document.documentElement, { childList: true, subtree: true });
     document.addEventListener("DOMContentLoaded", () => { flush(true); mo.disconnect(); }, { once: true });
+  } else {
+    // 扩展刷新 / 更新后装进已经打开的页面:网页里的数据块还在,补读一次
+    document.querySelectorAll('script[type="application/json"]').forEach(scanScript);
   }
 
   const origFetch = window.fetch;
