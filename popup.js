@@ -125,6 +125,11 @@ ${over}${pays}
 
   // ---- 卡片:本期收益预估 ----
   const usd = (v) => "$" + (v >= 100 ? Math.round(v).toLocaleString() : v >= 10 ? v.toFixed(0) : v.toFixed(2));
+  // 本期和上一期的蓝 V 曝光对比(同一个单价下,钱的多少就跟着它走)
+  function cmpText(now, prev) {
+    const d = Math.round((now / prev - 1) * 100);
+    return `上一期蓝 V 曝光 ${fmtK(prev)},这一期预计${Math.abs(d) < 3 ? "基本持平" : d > 0 ? `<b>多 ${d}%</b>` : `<b>少 ${-d}%</b>`}`;
+  }
   function incomeCard(c) {
     const { r, now } = c;
     const rw = P.rewardSummary(r.fl_reward, now);
@@ -151,6 +156,7 @@ ${over}${pays}
 <div class="prog"><div class="big">≈ ${usd(fc.full.mid)}<small> 整期 · 区间 ${usd(fc.full.low)} – ${usd(fc.full.high)}</small></div></div>
 <div class="sub"><span>已过 ${fc.dayIdx} / ${fc.period} 天 · 到今天约 ${usd(fc.soFar.mid)}</span><span>蓝 V 曝光预计 ${fmtK(fc.vFull)}</span></div>
 <div class="pbar"><i style="width:${cover}%"></i></div>
+${fc.prevV ? `<div class="sub cmp"><span>${cmpText(fc.vFull, fc.prevV)}</span></div>` : ""}
 <div class="sub"><span>要拿到 ${usd(fc.min)},本期蓝 V 曝光约需 ${fmtK(fc.needV)}(单价取低端则需 ${fmtK(fc.needVLow)})</span></div>
 ${verdict}${review}${note}</div>`;
   }

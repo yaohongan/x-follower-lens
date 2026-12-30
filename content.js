@@ -518,7 +518,8 @@
   function crowded(un, badge) {
     for (const n of un.querySelectorAll("*")) {
       if (n === badge || badge.contains(n)) continue;
-      if (n.clientWidth > 0 && n.scrollWidth > n.clientWidth + 1) return true;
+      // 只有会裁掉内容的元素才算「放不下」:头像上的排名牌、特效圈本来就允许超出盒子,不裁任何字
+      if (n.clientWidth > 0 && n.scrollWidth > n.clientWidth + 1 && getComputedStyle(n).overflowX !== "visible") return true;
     }
     // 只差零点几像素也会出省略号,而 scrollWidth / clientWidth 都是取整的,看不出来:设了省略号、宽度又刚好卡住的,量一下文字的实际宽度
     for (const n of un.querySelectorAll("*")) {
@@ -585,6 +586,10 @@
     const built = buildBadge(handle, compact);
     if (!built) return;
     built.wrap.dataset.flSig = sig;
+    // 列表里 X 自己已经写了「关注了你」时,我们不再写一遍
+    if ([...cell.querySelectorAll("span, div")].some((s) => !s.children.length && !s.closest(".fl-badge") && /^(关注了你|關注了你|Follows you)$/.test(s.textContent.trim()))) {
+      built.wrap.querySelectorAll(".fl-tag").forEach((t) => { if (t.textContent === "关注了你") t.remove(); });
+    }
     if (anchor) anchor.append(built.wrap);
     cell.classList.toggle("fl-dim", settings.dimLowQuality && P.shouldDim(built.list));
   }
@@ -1379,7 +1384,7 @@
   // ---------- 账号名片(个人主页上的「生成名片」)----------
   const RESERVED = new Set(["home", "explore", "notifications", "messages", "i", "settings", "search", "compose", "login", "signup", "tos", "privacy", "intent", "share", "hashtag", "jobs", "lists", "bookmarks", "communities", "premium", "verified-orgs-signup"]);
   function profileHandle() {
-    const m = location.pathname.match(/^\/([A-Za-z0-9_]{1,15})(?:\/(?:with_replies|highlights|media|articles))?\/?$/);
+    const m = location.pathname.match(/^\/([A-Za-z0-9_]{1,15})(?:\/(?:with_replies|replies|reposts|highlights|media|articles))?\/?$/);
     return m && !RESERVED.has(m[1].toLowerCase()) ? m[1].toLowerCase() : null;
   }
   // 名片入口:一个小图标,放在个人主页头部右侧那排圆形按钮(更多、私信、编辑资料)的最左边,不占新的一行。

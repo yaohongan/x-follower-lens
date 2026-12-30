@@ -18,7 +18,7 @@ def art(h,tid):
     # 新版:名字区(头像 + 显示名 + @ID + 时间)是头部行的直接子元素;没有 <time>;操作栏里没有 analytics 链接
     return (f'<article role="none"><div style="display:flex;flex-direction:column;width:560px">'
       f'<div style="display:flex;flex-direction:row;width:560px;height:20px"><div style="display:flex;flex-direction:row;flex:1;position:relative"><div style="display:flex;flex-direction:row;height:40px">'
-      f'<div style="position:relative;width:40px;height:40px"><a href="/{h}" tabindex="-1"><img src="{AV}" width=40 height=40 style="border-radius:50%"></a></div>'
+      f'<div style="position:relative;width:40px;height:40px"><a href="/{h}" tabindex="-1"><img src="{AV}" width=40 height=40 style="border-radius:50%"></a><span style="position:absolute;left:0;bottom:0;width:34px;height:8px"><i style="display:block;width:64px;height:8px"></i></span></div>'
       f'<div style="display:flex;flex-direction:row;margin-left:8px"><span><a href="/{h}">{h}</a></span><span><a href="/{h}"><span dir="ltr">@{h}</span></a></span></div></div>'
       f'<span style="margin-left:6px"><a href="/{h}/status/{tid}">1小时</a></span></div>'
       f'<div style="width:32px"><button aria-label="更多">…</button></div></div>'
@@ -30,10 +30,11 @@ def lite(h,tid):
         a=a.replace(f'<div style="width:142px"><button>{c}</button></div>',f'<div data-engagement-action="{k}" style="width:142px"><button>{c}</button></div>')
     return a
 def li(h): return (f'<li><div role="link"><a href="/{h}"></a><div><div><a href="/{h}"><div><img src="{AV}" width=40 height=40></div></a>'
-      f'<div><div><div><span><a href="/{h}"><div dir="auto">{h}</div></a></span><span><a href="/{h}"><span dir="ltr">@{h}</span></a></span></div><button>关注</button></div></div></div></div></div></li>')
+      f'<div><div><div><span><a href="/{h}"><div dir="auto">{h}</div></a></span><span><a href="/{h}"><span dir="ltr">@{h}</span></a></span></div><span>关注了你</span><button>关注</button></div></div></div></div></div></li>')
 HTML=('<!doctype html><html><body style="margin:20px;font-family:sans-serif"><nav aria-label="主要"><a href="/home">h</a><a aria-label="个人资料" href="/meme">me</a></nav>'
   f'<main style="width:600px">{art("bigv",1)}{lite("farm",2)}<ul>{li("bigv")}{li("farm")}</ul></main><aside style="width:380px"><section><ul>{li("bigv")}</ul></section></aside>'
   '<script>var x=new XMLHttpRequest();x.open("GET","https://api.x.com/graphql/abc/HomeTimeline");x.send()</script></body></html>')
+farm["relationship_perspectives"]={"followed_by":True,"following":False}
 data=json.dumps({"data":[tweet(1,big,100000,6000,created),tweet(2,farm,300,2,created),me]})
 PROF=('<!doctype html><html><body style="margin:20px;font-family:sans-serif"><nav aria-label="主要"><a aria-label="个人资料" href="/meme">me</a></nav><main style="width:600px">'
   f'<div style="display:flex;flex-direction:column"><div style="display:flex;flex-direction:row;width:570px;height:68px"><a href="/bigv/photo" aria-label="打开个人资料照片" style="display:block;width:136px;height:136px"><div><img src="{AV}" width=136 height=136></div></a><div style="width:0"></div><div style="width:0"></div>'
@@ -71,7 +72,7 @@ def check(n,c,e=""):
 with sync_playwright() as p:
     ctx=p.chromium.launch_persistent_context(tempfile.mkdtemp(),executable_path=EXE,headless=True,args=[f"--disable-extensions-except={EXT}",f"--load-extension={EXT}"],viewport={"width":1100,"height":700})
     ctx.route("https://api.x.com/graphql/**",lambda r:r.fulfill(status=200,content_type="application/json",headers={"access-control-allow-origin":"https://x.com"},body=data))
-    ctx.route("https://x.com/home",lambda r:r.fulfill(status=200,content_type="text/html",body=HTML))
+    ctx.route("https://x.com/home",lambda r:r.fulfill(status=200,content_type="text/html; charset=utf-8",body=HTML))
     pg=ctx.new_page(); errs=[]; pg.on("pageerror",lambda e:errs.append(str(e)+" @ "+str(getattr(e,"stack","") or "")[:400]))
     pg.goto("https://x.com/home"); pg.wait_for_timeout(3000)
     n=pg.evaluate("document.querySelectorAll('[data-testid]').length"); check("夹具里没有任何 data-testid",n==0,n)
@@ -81,6 +82,8 @@ with sync_playwright() as p:
     check("第二条推文也出徽标",s[1]["badge"],s[1])
     check("推文流速标出现(没有 <time>、没有 analytics 链接也能放)",s[0]["flow"],s[0])
     check("头像光环出现",s[0]["ring"],s[0])
+    ft=pg.evaluate("document.querySelector('article .fl-flow').textContent")
+    check("头像上有超出盒子的装饰(排名牌等)时,流速标照样带文字,不缩成只剩图标","/分" in ft,ft)
     lite_bar="document.querySelectorAll('article')[1].querySelector('[data-engagement-action]').parentElement"
     lt=pg.evaluate(f"(()=>{{const a=document.querySelectorAll('article')[1],e=a.querySelector('.fl-views');return {{group:!!a.querySelector('[role=group]'),badge:!!a.querySelector('.fl-badge'),ring:!!a.querySelector('.fl-ring'),views:!!e&&e.parentElement==={lite_bar}}}}})()")
     check("简化版操作栏(没有 role=group)的推文:徽标、头像环、阅读量照样出",not lt["group"] and lt["badge"] and lt["ring"] and lt["views"],lt)
@@ -116,6 +119,8 @@ with sync_playwright() as p:
     c=pg.evaluate("[...document.querySelectorAll('main ul li, aside li')].map(l=>{const b=l.querySelector('.fl-badge');return {badge:!!b,compact:!!b&&!b.querySelector('.fl-tag'),dim:l.classList.contains('fl-dim')}})")
     print(c)
     check("粉丝列表的行出徽标",c[0]["badge"] and c[1]["badge"],c)
+    rel=pg.evaluate("(()=>{const t=e=>[...e.querySelectorAll('.fl-badge .fl-tag')].map(x=>x.textContent);return {cell:t(document.querySelectorAll('main ul li')[1]),head:t(document.querySelectorAll('article')[1])}})()")
+    check("列表里 X 已经写了「关注了你」就不重复写;帖子头部照样写",("关注了你" not in rel["cell"]) and ("关注了你" in rel["head"]),rel)
     check("侧栏的行出精简徽标(无标签)",c[2]["badge"] and c[2]["compact"],c)
     check("互粉号的列表行被淡化",c[1]["dim"] and not c[0]["dim"],c)
     # ---- 本地缓存:刷新后 X 没走接口(没有任何数据包),见过的账号徽标仍应出现 ----
@@ -147,6 +152,10 @@ with sync_playwright() as p:
     pg.goto("https://x.com/bigv"); pg.wait_for_timeout(3500)
     r=pg.evaluate("(()=>{const b=document.querySelector('.fl-card-btn');return b?{inRow:b.classList.contains('in-row'),first:b.parentElement.firstElementChild===b,siblings:b.parentElement.children.length}:null})()")
     check("个人主页:名片图标放进那排按钮的最左边(新结构没有 userActions)",r and r["inRow"] and r["first"],r)
+    for tab in ("reposts","replies"):
+        ctx.route("https://x.com/bigv/"+tab,lambda r:r.fulfill(status=200,content_type="text/html; charset=utf-8",body=PROF))
+        pg.goto("https://x.com/bigv/"+tab); pg.wait_for_timeout(3500)
+        check(f"个人主页的 /{tab} 页:名片图标照样在",pg.evaluate("!!document.querySelector('.fl-card-btn.in-row')"))
     check("无页面报错",not errs,errs)
     # ---- 扩展被重新加载(开发者点刷新/商店更新):已打开页面里的旧脚本变孤儿,要自己收拾干净、不再报 Extension context invalidated ----
     pg.goto("https://x.com/home"); pg.wait_for_timeout(3000)

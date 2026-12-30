@@ -788,6 +788,11 @@
     const out = { period: ps.period, dayIdx: ps.dayIdx, daysLeft: ps.daysLeft, known: ps.known, expected: ps.expected, sumV: ps.sumV, min: ps.min, next: ps.next, f: q.f, fMeasured: q.measured, fN: q.n, mode: "none" };
     if (!(ps.known > 0)) return out;                       // 本期还没有每日曝光
     out.vFull = (ps.sumV / ps.known) * ps.period;          // 整期蓝 V 曝光预计(按已记天数的日均)
+    // 上一期(再往前 14 天)的蓝 V 曝光:钱比上次多还是少,看的就是它。记得不够 12 天就不比
+    const start = Date.parse(ps.next + "T00:00:00Z") - ps.period * 864e5;
+    let pv = 0, pk = 0;
+    for (let i = 1; i <= ps.period; i++) { const d = dd[dayKey(start - i * 864e5)]; if (d) { pv += d.v; pk++; } }
+    out.prevV = pk >= 12 && pv > 0 ? pv * ps.period / pk : null;
     const rs = (rec.joined.payments || []).map((p) => payRate(p, dd)).filter((x) => x !== null);
     let per;                                               // 每蓝 V 曝光多少美元
     if (rs.length) {
