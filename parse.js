@@ -153,6 +153,21 @@
     };
   }
 
+  // X 自动翻译出来的全文:挂在推文节点上(或它下面一层),不往引用帖 / 转帖里找
+  function translationOf(t) {
+    for (const o of [t, t.details, t.legacy, t.note_tweet, t.translation_results]) {
+      const g = o && o.grok_translated_post_with_availability;
+      const s = g && g.data && (g.data.translation || g.data.preview_translation);
+      if (s) return s;
+    }
+    for (const k in t) {
+      if (/quoted|retweeted|reply|core/.test(k)) continue;
+      const g = t[k] && t[k].grok_translated_post_with_availability;
+      if (g && g.data && g.data.translation) return g.data.translation;
+    }
+    return "";
+  }
+
   function readTweet(t, author) {
     // 旧格式:点赞数、时间、正文都在 legacy。2026-12 改版后:点赞等数字在 counts,时间(毫秒)和正文在 details,
     // 「回复的是哪条」在 reply_to_results。两种都认,字段缺哪个就用另一个
@@ -176,6 +191,8 @@
       likes,
       replies: num(pick("reply_count")),
       reposts: num(pick("retweet_count")),
+      tr: translationOf(t),
+      article: !!(t.article && t.article.article_results),   // 这条帖子发的是长文章(不做截图)
       // 全文:长推在 full_text 里只有开头,完整的在 note_tweet 里(截图要用)
       full: (((t.note_tweet || details.note_tweet || {}).note_tweet_results || {}).result || {}).text || full,
       replyTo: legacy.in_reply_to_status_id_str || rt || null,   // 这条本身是回复(回复的回复不值得去抢)

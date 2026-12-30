@@ -389,7 +389,8 @@
       }
       // promoted 一旦见过就记住:同一条推文从别的接口(主页、详情页)再拿到时不带广告标记,但播放量里照样有买来的那部分
       tweetInfo.set(t.id, { views: t.views, likes: t.likes, promoted: !!(t.promoted || (prevInfo && prevInfo.promoted)), createdAt: t.createdAt, author: t.author, obs, replies: t.replies, replyTo: t.replyTo,
-        reposts: t.reposts, full: prevInfo && prevInfo.full && prevInfo.full.length > t.full.length ? prevInfo.full : t.full });
+        reposts: t.reposts, full: prevInfo && prevInfo.full && prevInfo.full.length > t.full.length ? prevInfo.full : t.full,
+        tr: t.tr || (prevInfo && prevInfo.tr) || "", article: !!(t.article || (prevInfo && prevInfo.article)) });
       if (myReplyIds.has(t.id) && t.views > 0) { replyViewQ.set(t.id, t.views); histDirty = true; scheduleSave(); }   // 你自己的回复又刷到了:更新它被看了多少次
       let ai = authorTweets.get(t.author);
       if (!ai) authorTweets.set(t.author, (ai = new Map()));
@@ -1198,9 +1199,16 @@
 
   // ---------- 帖子截图:操作栏里一个相机按钮,点开排成图片(画图在 shot.js) ----------
   const CAMERA = '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 8h3l1.6-2.5h6.8L17 8h3a1 1 0 011 1v9a1 1 0 01-1 1H4a1 1 0 01-1-1V9a1 1 0 011-1z"/><circle cx="12" cy="13" r="3.5"/></svg>';
+  // 长文章(X 的 Article)不做截图:只截短帖这类内容。认三样:接口里标了是文章 / 页面里有指向 /article/ 的链接 / 卡片上那行「文章」字样
+  function isLongArticle(article) {
+    const id = tweetIdOf(article), info = id && tweetInfo.get(id);
+    if (info && info.article) return true;
+    if ([...article.querySelectorAll('a[href*="/article/"]')].some((a) => !XD.inQuote(a))) return true;
+    return [...article.querySelectorAll("span")].some((s) => s.childElementCount <= 1 && /^(文章|Article)$/.test(s.textContent.trim()) && !XD.inQuote(s) && !s.closest("a[href], .fl-line, .fl-badge"));
+  }
   function decorateShot(article) {
     const old = article.querySelector(".fl-shot");
-    const bar = settings.enabled && settings.shotBtn ? XD.actionBar(article) : null;
+    const bar = settings.enabled && settings.shotBtn && !isLongArticle(article) ? XD.actionBar(article) : null;
     if (!bar) { if (old) old.remove(); return; }
     if (old && old.parentElement === bar.el) return;
     if (old) old.remove();
@@ -1216,7 +1224,7 @@
     const handle = (un && handleOf(un)) || info.author;
     if (!handle) return;
     const u = users.get(handle) || {};
-    const got = window.FollowerLensShot.collect(article, info.full);
+    const got = window.FollowerLensShot.collect(article, [info.tr, info.full], XD.handleLink(article));
     const av = XD.avatarOf(article), img = av && av.el.querySelector("img");
     const avatar = String((img && img.src) || u.avatar || "").replace(/_(normal|bigger|200x200|reasonably_small|mini|x96)(\.[a-z]+)$/i, "_200x200$2");
     const t = info.createdAt ? new Date(info.createdAt) : null, two = (n) => String(n).padStart(2, "0"), day = t || new Date();
@@ -1520,6 +1528,7 @@
     arts.forEach(decorateAvatar);
     arts.forEach(decorateViews);
     arts.forEach(decorateShot);
+    if (!settings.shotBtn) document.querySelectorAll(".fl-shot").forEach((n) => n.remove());   // 关掉开关时,屏幕外那些也马上收走
     XD.userCells().forEach((cell) => decorateCell(cell, XD.cellAnchor(cell)));
     markReplies(arts);
     ensureCardBtn();

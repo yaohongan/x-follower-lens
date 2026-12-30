@@ -20,13 +20,22 @@
   const tidy = (s) => String(s || "").replace(/(\s*https:\/\/t\.co\/\w+)+/g, "").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&amp;/g, "&").replace(/\n{3,}/g, "\n\n").trim();
   const QUOTE = '[data-testid="quoteTweet"], [data-slot="embedded-tweet-frame"]';
 
-  // 从页面上的这条推文里取正文、配图、引用帖。full = 接口里的全文(长推在时间线上只显示开头)
-  function collect(article, full) {
+  const letters = (s) => String(s || "").replace(/[^\p{L}\p{N}]/gu, "").toLowerCase();
+  // 从页面上的这条推文里取正文、配图、引用帖。以页面上显示的文字为准(X 翻译过的就截译文)。
+  // fulls = 接口里的全文 [译文, 原文]:只在页面把长推折叠了时用,挑和页面开头对得上的那个。after = @用户名 链接(正文在它后面)
+  function collect(article, fulls, after) {
     const own = (e) => !e.closest(QUOTE);
-    const body = [...article.querySelectorAll('[data-testid="tweetText"], div[dir="auto"][lang]')].find(own);
+    // 原文那块带 lang,X 换成译文后那块没有 lang,所以两种都认;显示名也是 div[dir=auto],靠「在 @用户名 后面」排除
+    const body = [...article.querySelectorAll('[data-testid="tweetText"], div[dir="auto"]')].find((e) => own(e) && !e.closest("a") &&
+      (!after || (!e.contains(after) && !!(after.compareDocumentPosition(e) & 4))));
     const truncated = !!body && ([...body.parentElement.querySelectorAll('button, [role="button"], a')].some((b) => /^(显示更多|顯示更多|Show more)$/.test((b.textContent || "").trim())));
     let text = body ? textOf(body) : "";
-    if ((truncated || !body) && full && full.length > text.length) text = full;
+    let complete = !truncated;
+    if (truncated) {
+      const head = letters(text).slice(0, 10);
+      const full = (fulls || []).find((f) => f && f.length > text.length && letters(f).startsWith(head));
+      if (full) { text = full; complete = true; }
+    }
     const media = [];
     for (const n of article.querySelectorAll('img[src*="pbs.twimg.com/"], video[poster]')) {
       const src = n.tagName === "VIDEO" ? n.poster : n.src;
@@ -45,7 +54,7 @@
       if (!quote.text) quote.text = [...q.querySelectorAll('div[dir="auto"]')].filter((e) => e !== nm).map((e) => tidy(textOf(e))).filter(Boolean).join("\n");
       if (!quote.text && !quote.handle) quote = null;
     }
-    return { text: tidy(text), media, quote, cut: truncated && !(full && full.length >= text.length) };
+    return { text: tidy(text), media, quote, cut: !complete };
   }
 
   // ---------- 排版结构 ----------
@@ -254,7 +263,7 @@ li{font-weight:700;margin:12px 0;align-items:center}.mk{width:34px;height:34px;l
 
   // ---------- 弹窗 ----------
   const UI = `:host{all:initial}
-.mask{position:fixed;inset:0;z-index:2147483000;background:rgba(0,0,0,.78);display:flex;align-items:center;justify-content:center;gap:24px;padding:20px;font-family:system-ui,-apple-system,"PingFang SC",sans-serif}
+.mask{position:fixed;inset:0;z-index:2147483000;background:rgba(0,0,0,.9);display:flex;align-items:center;justify-content:center;gap:24px;padding:20px;font-family:system-ui,-apple-system,"PingFang SC",sans-serif}
 .view{height:100%;width:${W * 0.9 + 8}px;max-width:60vw;overflow:auto;display:flex;flex-direction:column;align-items:center}
 .stage{margin:auto 0;flex:none}.stage>.cv{transform-origin:0 0;border-radius:0}
 .side{width:300px;max-height:100%;overflow:auto;color:#fff;font-size:13px;display:flex;flex-direction:column;gap:10px}

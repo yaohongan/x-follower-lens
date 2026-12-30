@@ -22,16 +22,21 @@ def art(tid,body,extra=""):
       f'<span><a href="/example">示例作者</a></span><span><a href="/example"><span dir="ltr">@example</span></a></span><span><a href="/example/status/{tid}">1小时</a></span></div>{body}{extra}'
       '<div role="group" style="display:flex;flex-direction:row;justify-content:space-between;width:534px;height:20px"><div><button>r</button></div><div><button>t</button></div><div><button>l</button></div><div><button>g</button><button>b</button><button>s</button></div></div></div></article>')
 body1=f'<div dir="auto" lang="zh" style="white-space:pre-wrap">{FULL}</div>'
-body2='<div><div dir="auto" lang="zh"><span>这是一条长推的开头…</span><button lang="zh-cn">显示更多</button></div></div>'
+body2='<div><div dir="auto" lang="zh"><span>长推开头。\n\n第 1 段：这是只有…</span><button lang="zh-cn">显示更多</button></div></div>'
 MEDIA='<div><img src="https://pbs.twimg.com/media/aaa?format=png&amp;name=small" width=300></div>'
 QUOTE=('<div data-slot="embedded-tweet-frame"><div dir="auto">被引用的人</div><span dir="ltr">@quoted</span><div dir="auto" lang="zh">被引用帖子的正文。</div>'
        '<img src="https://pbs.twimg.com/media/quoteimg?format=png&amp;name=small" width=100></div>')
 ARTICLEQ=('<div data-slot="embedded-tweet-frame"><div dir="auto">长文作者</div><span dir="ltr">@writer</span><div>文章</div><div dir="auto">长文标题</div><div dir="auto">长文摘要内容</div></div>')
+# X 自动翻译过的长推:页面上那块没有 lang,折叠着;接口里同时有英文原文和中文译文
+TRBODY='<div><div dir="auto"><span>2026，作为一名独立创业者\n\n💰 靠我的公司赚了钱</span><button lang="zh-cn">显示更多</button></div></div>'
+EN="2026 as a solo entrepreneur\n\n💰 Made money with my startups\n⛔️ 0 meetings"
+ZH="2026，作为一名独立创业者\n\n💰 靠我的公司赚了钱\n⛔️ 0 次会议，这行只有完整译文里有"
+CARD='<div><img src="https://pbs.twimg.com/media/cover?format=png&amp;name=small" width=300><div><span><svg width=10 height=10></svg>文章</span></div><div dir="auto">长文章标题</div><div dir="auto">长文章摘要</div></div>'
 LONG="长推开头。\n"+"\n\n".join(f"第 {i} 段：这是只有接口全文里才有的内容，用来确认截图拿到的是完整版本。" for i in range(1,9))+"\nhttps://t.co/abc123"
 HTML=('<!doctype html><html><head><meta charset="utf-8"></head><body style="margin:20px;font-family:sans-serif"><nav aria-label="主要"><a aria-label="个人资料" href="/meme">me</a></nav>'
-  f'<main style="width:600px">{art(1,body1)}{art(2,body2)}{art(3,body1,MEDIA+QUOTE)}{art(4,body1,ARTICLEQ)}</main>'
+  f'<main style="width:600px">{art(1,body1)}{art(2,body2)}{art(3,body1,MEDIA+QUOTE)}{art(4,body1,ARTICLEQ)}{art(5,TRBODY)}{art(6,"",CARD)}{art(7,body1)}</main>'
   '<script>var x=new XMLHttpRequest();x.open("GET","https://api.x.com/graphql/abc/HomeTimeline");x.send()</script></body></html>')
-data=json.dumps({"data":[tweet(1,FULL),tweet(2,"这是一条长推的开头…",LONG),tweet(3,FULL),tweet(4,FULL)]})
+data=json.dumps({"data":[tweet(1,FULL),tweet(2,"长推开头。\n\n第 1 段：这是只有…",LONG),tweet(3,FULL),tweet(4,FULL),dict(tweet(5,EN),grok_translated_post_with_availability={"data":{"translation":ZH}}),tweet(6,""),dict(tweet(7,FULL),article={"article_results":{"result":{}}})]})
 ok=True
 def check(n,c,e=""):
     global ok; ok&=bool(c); print(("PASS " if c else "FAIL ")+n,e)
@@ -49,7 +54,7 @@ with sync_playwright() as p:
     pg=ctx.new_page(); errs=[]; pg.on("pageerror",lambda e:errs.append(str(e)))
     pg.goto("https://x.com/home"); pg.wait_for_timeout(3000)
     n=pg.evaluate("[...document.querySelectorAll('article')].map(a=>a.querySelectorAll('.fl-shot').length)")
-    check("每条推文操作栏里有且只有一个截图按钮",n==[1,1,1,1],n)
+    check("短帖有且只有一个截图按钮;长文章(卡片字样 / 接口标记)没有",n==[1,1,1,1,1,0,0],n)
     def open_shot(i):
         pg.click(f"article >> nth={i} >> .fl-shot"); return poll(pg,f"!!{ROOT}.querySelector('[data-a=dl]:not([disabled])') && !!{ROOT}.querySelector('.stage .cv')")
     def card(): return pg.evaluate(f"(()=>{{const c={ROOT}.querySelector('.stage .cv');return {{text:c.innerText,title:(c.querySelector('.title')||{{}}).innerText,li:c.querySelectorAll('li').length,end:(c.querySelector('.end')||{{}}).innerText,imgs:[...c.querySelectorAll('img')].map(i=>i.src.slice(0,11)),quote:(c.querySelector('.quote')||{{}}).innerText,h:c.offsetHeight,over:c.scrollWidth>c.clientWidth+1}}}})()")
@@ -84,6 +89,9 @@ with sync_playwright() as p:
     pg.keyboard.press("Escape")
     open_shot(3); c=card()
     check("引用的是长文章:标题和摘要进引用框","长文标题" in (c["quote"] or "") and "长文摘要内容" in c["quote"] and "长文作者" in c["quote"],c["quote"])
+    pg.keyboard.press("Escape")
+    open_shot(4); c=card()
+    check("X 翻译过的帖子:截译文(折叠的用完整译文),不是英文原文","0 次会议，这行只有完整译文里有" in c["text"] and "solo entrepreneur" not in c["text"] and c["title"]=="2026，作为一名独立创业者",c["text"][:80])
     pg.keyboard.press("Escape")
     eid=ctx.service_workers[0].url.split("/")[2] if ctx.service_workers else ctx.wait_for_event("serviceworker").url.split("/")[2]
     pop=ctx.new_page(); pop.goto(f"chrome-extension://{eid}/popup.html?all=1"); pop.wait_for_timeout(600)
