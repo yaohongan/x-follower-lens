@@ -447,5 +447,5 @@ html.fl-size-xl .fl-pot { font-size: 17px; line-height: 24px; padding: 5px 14px;
 .fl-views.header { margin-left: 6px; }
 
 /* 帖子操作栏里的截图按钮 */
-.fl-shot { display: inline-flex; align-items: center; justify-content: center; flex: none; width: 28px; height: 28px; margin: -4px 0; padding: 0; border: 0; border-radius: 999px; background: transparent; color: rgb(113, 118, 123); cursor: pointer; }
-.fl-shot:hover { background: rgba(29, 155, 240, 0.14); color: rgb(29, 155, 240); }
+.fl-shot-item:hover { background: rgba(127, 127, 127, 0.14); }
+.fl-shot-key { float: right; margin-left: 16px; opacity: 0.45; font-weight: 400; }

@@ -20,7 +20,7 @@ AV="https://pbs.twimg.com/profile_images/1/x_normal.jpg"
 def art(tid,body,extra=""):
     return (f'<article role="none"><div style="display:flex;flex-direction:column;width:560px"><div style="display:flex;height:40px"><a href="/example"><img src="{AV}" width=40 height=40></a>'
       f'<span><a href="/example">示例作者</a></span><span><a href="/example"><span dir="ltr">@example</span></a></span><span><a href="/example/status/{tid}">1小时</a></span></div>{body}{extra}'
-      '<div role="group" style="display:flex;flex-direction:row;justify-content:space-between;width:534px;height:20px"><div><button>r</button></div><div><button>t</button></div><div><button>l</button></div><div><button>g</button><button>b</button><button>s</button></div></div></div></article>')
+      '<div role="group" style="display:flex;flex-direction:row;justify-content:space-between;width:534px;height:20px"><div><button>r</button></div><div><button>t</button></div><div><button>l</button></div><div><button>g</button><button>b</button><button data-engagement-action="share" aria-haspopup="menu" aria-expanded="false">s</button></div></div></div></article>')
 body1=f'<div dir="auto" lang="zh" style="white-space:pre-wrap">{FULL}</div>'
 body2='<div><div dir="auto" lang="zh"><span>长推开头。\n\n第 1 段：这是只有…</span><button lang="zh-cn">显示更多</button></div></div>'
 MEDIA='<div><img src="https://pbs.twimg.com/media/aaa?format=png&amp;name=small" width=300></div>'
@@ -33,9 +33,10 @@ EN="2026 as a solo entrepreneur\n\n💰 Made money with my startups\n⛔️ 0 me
 ZH="2026，作为一名独立创业者\n\n💰 靠我的公司赚了钱\n⛔️ 0 次会议，这行只有完整译文里有"
 CARD='<div><img src="https://pbs.twimg.com/media/cover?format=png&amp;name=small" width=300><div><span><svg width=10 height=10></svg>文章</span></div><div dir="auto">长文章标题</div><div dir="auto">长文章摘要</div></div>'
 LONG="长推开头。\n"+"\n\n".join(f"第 {i} 段：这是只有接口全文里才有的内容，用来确认截图拿到的是完整版本。" for i in range(1,9))+"\nhttps://t.co/abc123"
+MENUJS="""var IT=t=>'<div><div role="menuitem" id="m'+t+'" data-slot="xds-menu-item" style="display:flex"><span><svg width="20" height="20"></svg></span><div>'+t+'</div></div></div>'; document.addEventListener("click",e=>{const b=e.target.closest('[data-engagement-action=share]');if(!b)return;const open=b.getAttribute("aria-expanded")==="true";  const old=document.getElementById("menuportal");if(old)old.remove();document.querySelectorAll('[data-engagement-action=share]').forEach(x=>x.setAttribute("aria-expanded","false"));if(open)return;  b.setAttribute("aria-expanded","true");b.setAttribute("aria-controls","menu1");const d=document.createElement("div");d.id="menuportal";  d.innerHTML='<div role="menu" id="menu1" data-share-menu="" style="position:fixed;top:10px;right:10px;width:220px;background:#fff;border:1px solid #ccc"><div>'+IT("通过聊天发送")+IT("复制链接")+'</div></div>';document.body.append(d)})"""
 HTML=('<!doctype html><html><head><meta charset="utf-8"></head><body style="margin:20px;font-family:sans-serif"><nav aria-label="主要"><a aria-label="个人资料" href="/meme">me</a></nav>'
   f'<main style="width:600px">{art(1,body1)}{art(2,body2)}{art(3,body1,MEDIA+QUOTE)}{art(4,body1,ARTICLEQ)}{art(5,TRBODY)}{art(6,"",CARD)}{art(7,body1)}</main>'
-  '<script>var x=new XMLHttpRequest();x.open("GET","https://api.x.com/graphql/abc/HomeTimeline");x.send()</script></body></html>')
+  '<script>var x=new XMLHttpRequest();x.open("GET","https://api.x.com/graphql/abc/HomeTimeline");x.send();'+MENUJS+'</script></body></html>')
 data=json.dumps({"data":[tweet(1,FULL),tweet(2,"长推开头。\n\n第 1 段：这是只有…",LONG),tweet(3,FULL),tweet(4,FULL),dict(tweet(5,EN),grok_translated_post_with_availability={"data":{"translation":ZH}}),tweet(6,""),dict(tweet(7,FULL),article={"article_results":{"result":{}}})]})
 ok=True
 def check(n,c,e=""):
@@ -53,16 +54,37 @@ with sync_playwright() as p:
     ctx.route("https://x.com/home",lambda r:r.fulfill(status=200,content_type="text/html",body=HTML))
     pg=ctx.new_page(); errs=[]; pg.on("pageerror",lambda e:errs.append(str(e)))
     pg.goto("https://x.com/home"); pg.wait_for_timeout(3000)
-    n=pg.evaluate("[...document.querySelectorAll('article')].map(a=>a.querySelectorAll('.fl-shot').length)")
-    check("短帖有且只有一个截图按钮;长文章(卡片字样 / 接口标记)没有",n==[1,1,1,1,1,0,0],n)
+    check("操作栏里不再放相机按钮",pg.evaluate("!document.querySelector('.fl-shot')"))
+    MENU="(()=>{const m=document.querySelector('[role=menu]');return m?[...m.querySelectorAll('[role=menuitem]')].map(i=>i.innerText.replace(/\\s+/g,'')):null})()"
+    def share(i): pg.click(f"article >> nth={i} >> [data-engagement-action=share]"); pg.wait_for_timeout(350)
+    got=[]
+    for i in range(7):
+        share(i); got.append(pg.evaluate(MENU)); share(i)
+    check("分享菜单第一项是「生成分享图」(只插一次)",all(g and g[0]=="生成分享图C" and len(g)==3 for g in got[:5]),got[:5])
+    check("长文章(卡片字样 / 接口标记)的分享菜单不加",all(g and len(g)==2 for g in got[5:]),got[5:])
+    READY=f"!!{ROOT}.querySelector('[data-a=dl]:not([disabled])') && !!{ROOT}.querySelector('.stage .cv')"
+    OPEN="!!document.getElementById('fl-shot-modal')"
+    share(0); pg.click(".fl-shot-item")
+    check("点菜单项:弹窗打开,菜单收起",poll(pg,f"{OPEN} && {READY}") and pg.evaluate("!document.querySelector('[role=menu]')"))
+    pg.keyboard.press("Escape")
     def open_shot(i):
-        pg.click(f"article >> nth={i} >> .fl-shot"); return poll(pg,f"!!{ROOT}.querySelector('[data-a=dl]:not([disabled])') && !!{ROOT}.querySelector('.stage .cv')")
+        pg.hover(f"article >> nth={i} >> [dir=auto] >> nth=0"); pg.keyboard.press("c"); return poll(pg,f"{OPEN} && {READY}")
+    def no_open(): pg.wait_for_timeout(300); return not pg.evaluate(OPEN)
+    pg.hover("article >> nth=0"); pg.keyboard.press("g"); pg.keyboard.press("c")
+    check("G 再按 C(X 的创作者工作室)不触发",no_open())
+    pg.wait_for_timeout(1600); pg.keyboard.press("Meta+c")
+    check("⌘C 复制不触发",no_open())
+    pg.evaluate("const i=document.createElement('input');i.id='ti';document.querySelector('article').append(i);i.focus()"); pg.keyboard.press("c")
+    check("在输入框里打 c 不触发",no_open() and pg.evaluate("ti.value")=="c")
+    pg.evaluate("ti.remove()")
+    pg.hover("article >> nth=6 >> [dir=auto]" if False else "article >> nth=5"); pg.keyboard.press("c")
+    check("长文章上按 C 不触发",no_open())
     def card(): return pg.evaluate(f"(()=>{{const c={ROOT}.querySelector('.stage .cv');return {{text:c.innerText,title:(c.querySelector('.title')||{{}}).innerText,li:c.querySelectorAll('li').length,end:(c.querySelector('.end')||{{}}).innerText,imgs:[...c.querySelectorAll('img')].map(i=>i.src.slice(0,11)),quote:(c.querySelector('.quote')||{{}}).innerText,h:c.offsetHeight,over:c.scrollWidth>c.clientWidth+1}}}})()")
     def download(name):
         with pg.expect_download(timeout=20000) as d: pg.click("#fl-shot-modal [data-a=dl]")
         path=os.path.join(OUT,name+".png"); d.value.save_as(path); b=open(path,"rb").read()
         return struct.unpack(">II",b[16:24]), len(b)
-    check("弹窗打开",open_shot(0))
+    check("指着帖子按 C:弹窗打开",open_shot(0))
     c=card()
     check("第一句当大标题、清单认成 3 条、末行当结尾句",c["title"]=="第一笔订单来了" and c["li"]==3 and c["end"]=="别等准备好。",c)
     check("作者名里的尖括号按文字显示,不当标签",'示例作者 <b>&' in c["text"],c["text"][:40])
@@ -97,7 +119,8 @@ with sync_playwright() as p:
     eid=ctx.service_workers[0].url.split("/")[2] if ctx.service_workers else ctx.wait_for_event("serviceworker").url.split("/")[2]
     pop=ctx.new_page(); pop.goto(f"chrome-extension://{eid}/popup.html?all=1"); pop.wait_for_timeout(600)
     pop.click('input[data-key=shotBtn]'); pop.wait_for_timeout(300); pg.bring_to_front()
-    check("弹窗里关掉开关,按钮消失",poll(pg,"!document.querySelector('.fl-shot')",6))
+    pg.wait_for_timeout(800); share(0); g=pg.evaluate(MENU); share(0); pg.hover("article >> nth=0"); pg.keyboard.press("c")
+    check("弹窗里关掉开关:菜单项和快捷键都停用",g and len(g)==2 and no_open(),g)
     check("页面没有 JS 错误",not errs,errs)
     ctx.close()
 print("ALL PASS" if ok else "SOME FAILED"); raise SystemExit(0 if ok else 1)

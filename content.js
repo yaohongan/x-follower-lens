@@ -1182,7 +1182,7 @@
     const listed = settings.enabled && !detail && info && info.views >= 1;
     let host = null, ref = null;
     if (listed && pos === "header") { const slot = XD.timeSlot(article); if (slot && slot.parentElement) { host = slot.parentElement; ref = slot.nextSibling; } }
-    else if (listed && pos === "bar") { const bar = XD.actionBar(article); if (bar && !bar.native) { host = bar.el; ref = host.querySelector(":scope > .fl-shot") || host.lastElementChild; } }
+    else if (listed && pos === "bar") { const bar = XD.actionBar(article); if (bar && !bar.native) { host = bar.el; ref = host.lastElementChild; } }
     if (!host) { if (old) old.remove(); return; }
     const text = P.fmt(info.views);
     const sig = pos + "|" + text;
@@ -1197,8 +1197,10 @@
     host.insertBefore(el, ref && ref.parentNode === host ? ref : null);
   }
 
-  // ---------- 帖子截图:操作栏里一个相机按钮,点开排成图片(画图在 shot.js) ----------
-  const CAMERA = '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 8h3l1.6-2.5h6.8L17 8h3a1 1 0 011 1v9a1 1 0 01-1 1H4a1 1 0 01-1-1V9a1 1 0 011-1z"/><circle cx="12" cy="13" r="3.5"/></svg>';
+  // ---------- 帖子截图:入口在 X 的「分享」菜单里 + 快捷键 C(画图在 shot.js) ----------
+  // 不在操作栏放按钮:那里是回复、点赞这些高频按钮的地方,再塞一个就挤了;截图是偶尔用的分享动作,跟「复制链接」放一起
+  const CAMERA = '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 8h3l1.6-2.5h6.8L17 8h3a1 1 0 011 1v9a1 1 0 01-1 1H4a1 1 0 01-1-1V9a1 1 0 011-1z"/><circle cx="12" cy="13" r="3.5"/></svg>';
+  const shotOn = () => !!(settings && settings.enabled && settings.shotBtn);
   // 长文章(X 的 Article)不做截图:只截短帖这类内容。认三样:接口里标了是文章 / 页面里有指向 /article/ 的链接 / 卡片上那行「文章」字样
   function isLongArticle(article) {
     const id = tweetIdOf(article), info = id && tweetInfo.get(id);
@@ -1206,18 +1208,45 @@
     if ([...article.querySelectorAll('a[href*="/article/"]')].some((a) => !XD.inQuote(a))) return true;
     return [...article.querySelectorAll("span")].some((s) => s.childElementCount <= 1 && /^(文章|Article)$/.test(s.textContent.trim()) && !XD.inQuote(s) && !s.closest("a[href], .fl-line, .fl-badge"));
   }
-  function decorateShot(article) {
-    const old = article.querySelector(".fl-shot");
-    const bar = settings.enabled && settings.shotBtn && !isLongArticle(article) ? XD.actionBar(article) : null;
-    if (!bar) { if (old) old.remove(); return; }
-    if (old && old.parentElement === bar.el) return;
-    if (old) old.remove();
-    const b = document.createElement("button");
-    b.type = "button"; b.className = "fl-shot"; b.title = "截图分享"; b.setAttribute("aria-label", "截图分享");
-    b.innerHTML = CAMERA;
-    b.addEventListener("click", (e) => { e.preventDefault(); e.stopPropagation(); hideTip(); openShot(article); });
-    bar.el.insertBefore(b, bar.el.lastElementChild);
+  // 分享菜单是点开时才临时生成、挂在页面最外层的;认出它是哪条帖子的(靠展开中的分享按钮),照着现成的菜单项复制一项插到最上面
+  function addShareItem() {
+    if (!shotOn()) return;
+    const btn = document.querySelector('button[data-engagement-action="share"][aria-expanded="true"]');
+    const article = btn && btn.closest("article");
+    if (!article || isLongArticle(article)) return;
+    const menu = document.getElementById(btn.getAttribute("aria-controls")) || document.querySelector('[role="menu"][data-share-menu]');
+    const tpl = menu && !menu.querySelector(".fl-shot-item") && menu.querySelector('[role="menuitem"]');
+    if (!tpl) return;
+    const wrap = tpl.parentElement === menu ? null : tpl.parentElement;   // X 的每个菜单项外面还包了一层
+    const row = (wrap || tpl).cloneNode(true);
+    const item = row.matches('[role="menuitem"]') ? row : row.querySelector('[role="menuitem"]');
+    item.removeAttribute("id"); item.removeAttribute("data-highlighted");
+    item.classList.add("fl-shot-item");
+    const icon = item.firstElementChild, label = item.lastElementChild;
+    if (!icon || !label || icon === label) return;
+    icon.innerHTML = CAMERA;
+    label.textContent = "生成分享图";
+    const key = document.createElement("span"); key.className = "fl-shot-key"; key.textContent = "C"; label.append(key);
+    item.addEventListener("click", (e) => { e.preventDefault(); e.stopPropagation(); btn.click(); hideTip(); openShot(article); });   // 再点一下分享按钮 = 收起菜单
+    const first = wrap || tpl;
+    first.parentElement.insertBefore(row, first);
   }
+  // 快捷键 C:鼠标停着的那条;用 J/K 翻帖子时是选中的那条。S 是 X 自己的「分享帖子」,不能占
+  let lastG = 0, byKeys = false;
+  document.addEventListener("mousemove", () => { byKeys = false; }, { passive: true, capture: true });
+  document.addEventListener("keydown", (e) => {
+    if (e.code === "KeyJ" || e.code === "KeyK") byKeys = true;
+    if (e.code === "KeyG") lastG = Date.now();
+    if (e.code !== "KeyC" || e.metaKey || e.ctrlKey || e.altKey || e.shiftKey || e.repeat || !shotOn()) return;
+    if (Date.now() - lastG < 1500) return;   // G 再按 C 是 X 的「创作者工作室」
+    const t = e.target;
+    if (t && t.closest && t.closest('input, textarea, select, [contenteditable]:not([contenteditable="false"]), [role="textbox"], [role="dialog"]')) return;
+    if (document.querySelector("#fl-shot-modal, #fl-card-modal, #fl-fans-modal")) return;
+    const picked = document.activeElement && document.activeElement.closest("article");
+    const article = (byKeys && picked) || document.querySelector("article:hover") || picked;
+    if (!article || isLongArticle(article)) return;
+    e.preventDefault(); hideTip(); openShot(article);
+  }, true);
   function openShot(article) {
     const un = XD.userName(article);
     const id = tweetIdOf(article), info = (id && tweetInfo.get(id)) || {};
@@ -1475,7 +1504,7 @@
 
   function cleanup() {
     document.querySelectorAll(".fl-card-btn").forEach((n) => n.remove()); closeCard();
-    document.querySelectorAll(".fl-shot").forEach((n) => n.remove()); window.FollowerLensShot.close();
+    document.querySelectorAll(".fl-shot-item").forEach((n) => n.remove()); window.FollowerLensShot.close();
     document.querySelectorAll(".fl-ring, .fl-ring-badge, .fl-avx").forEach((r) => r.remove());
     document.documentElement.classList.remove("fl-hide-foreign");
     document.querySelectorAll(".fl-flow, .fl-pot, .fl-views").forEach((f) => f.remove());
@@ -1527,8 +1556,6 @@
     for (const a of arts) { const un = XD.userName(a); if (un) decorateTweet(un); }
     arts.forEach(decorateAvatar);
     arts.forEach(decorateViews);
-    arts.forEach(decorateShot);
-    if (!settings.shotBtn) document.querySelectorAll(".fl-shot").forEach((n) => n.remove());   // 关掉开关时,屏幕外那些也马上收走
     XD.userCells().forEach((cell) => decorateCell(cell, XD.cellAnchor(cell)));
     markReplies(arts);
     ensureCardBtn();
@@ -1548,7 +1575,7 @@
   // 只关心推文和用户行的变化。我们自己插入的东西、页面上无关区域的变动(计时器、悬停、视频进度……)一律忽略。
   const REL = 'article, li, h1, [data-testid="cellInnerDiv"], [data-testid="UserCell"], [data-testid="UserName"]';
   function isOurs(n) { return n.nodeType === 1 && (n.id === "fl-tip" || n.id === "fl-hud" || n.id === "fl-card-modal" || n.id === "fl-shot-modal" || (typeof n.className === "string" && n.className.includes("fl-"))); }
-  const OURS_SEL = ".fl-badge, .fl-views, .fl-rev-btn, #fl-fans-modal, .fl-flow, .fl-pot, .fl-ring, .fl-ring-badge, .fl-line, .fl-avx, .fl-card-btn, #fl-card-modal, .fl-shot, #fl-shot-modal, #fl-tip, #fl-hud";   // 明确的类名选择器,比 [class*="fl-"] 快得多
+  const OURS_SEL = ".fl-badge, .fl-views, .fl-rev-btn, #fl-fans-modal, .fl-flow, .fl-pot, .fl-ring, .fl-ring-badge, .fl-line, .fl-avx, .fl-card-btn, #fl-card-modal, .fl-shot-item, #fl-shot-modal, #fl-tip, #fl-hud";   // 明确的类名选择器,比 [class*="fl-"] 快得多
   new MutationObserver((muts) => {
     const t0 = performance.now();
     try { onMutations(muts); } finally { perf.mutMs += performance.now() - t0; perf.mutCalls++; }
@@ -1558,6 +1585,7 @@
     for (const m of muts) {
       const t = m.target;
       if (t.nodeType === 1 && t.closest && t.closest(OURS_SEL)) continue;   // 我们自己的元素里的变动
+      for (const n of m.addedNodes) if (n.nodeType === 1 && !isOurs(n) && (n.matches('[role="menu"]') || n.querySelector('[role="menu"]') || n.closest('[role="menu"]'))) { setTimeout(addShareItem, 0); setTimeout(addShareItem, 80); break; }
       let hit = false;
       for (const n of m.addedNodes) {
         if (n.nodeType !== 1 || isOurs(n)) continue;
