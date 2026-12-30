@@ -1581,11 +1581,19 @@
     try { onMutations(muts); } finally { perf.mutMs += performance.now() - t0; perf.mutCalls++; }
   }).observe(document.documentElement, { childList: true, subtree: true });
 
+  // 菜单要单独扫一遍:点分享时帖子里也同时在变,下面那个循环一碰到推文变动就返回了,排在后面的菜单会被漏掉
+  function watchMenu(muts) {
+    for (const m of muts) for (const n of m.addedNodes) {
+      if (n.nodeType !== 1 || isOurs(n) || !(n.matches('[role="menu"]') || n.querySelector('[role="menu"]') || n.closest('[role="menu"]'))) continue;
+      setTimeout(addShareItem, 0); setTimeout(addShareItem, 80);
+      return;
+    }
+  }
   function onMutations(muts) {
+    watchMenu(muts);
     for (const m of muts) {
       const t = m.target;
       if (t.nodeType === 1 && t.closest && t.closest(OURS_SEL)) continue;   // 我们自己的元素里的变动
-      for (const n of m.addedNodes) if (n.nodeType === 1 && !isOurs(n) && (n.matches('[role="menu"]') || n.querySelector('[role="menu"]') || n.closest('[role="menu"]'))) { setTimeout(addShareItem, 0); setTimeout(addShareItem, 80); break; }
       let hit = false;
       for (const n of m.addedNodes) {
         if (n.nodeType !== 1 || isOurs(n)) continue;
