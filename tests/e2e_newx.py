@@ -95,6 +95,13 @@ with sync_playwright() as p:
     BTN="[...document.querySelector('article [role=group]').querySelectorAll('button')].map(b=>Math.round(b.getBoundingClientRect().left))"
     moved=pg.evaluate(f"(()=>{{const a={BTN};const e=document.querySelector('article .fl-views'),h=e.parentElement;e.remove();const b={BTN};h.append(e);return [a,b]}})()")
     check("放进阅读量前后,回复/转推/点赞/分享的位置一点没动",moved[0]==moved[1],moved)
+    # 窄窗口:真实页面的每一格是 flex:1 且能缩到 0,阅读量不能压到后面的按钮上,按钮重排后它也还在点赞右边
+    narrow=pg.evaluate("""(()=>{const g=document.querySelector('article [role=group]'),cells=[...g.children],old=cells.map(c=>c.style.cssText);
+      cells.slice(0,3).forEach(c=>{c.style.flex='1 1 0';c.style.minWidth='0'});g.style.width='360px';
+      const v=g.querySelector('.fl-views'),like=cells[2].querySelector('button'),r=v.getBoundingClientRect();
+      const out={over:r.right-cells[3].getBoundingClientRect().left};cells[2].append(like);out.after=v.getBoundingClientRect().left-like.getBoundingClientRect().right;
+      g.style.width='';cells.forEach((c,i)=>c.style.cssText=old[i]);return out})()""")
+    check("操作栏变窄时阅读量不压后面的按钮;点赞按钮重绘后它仍在右边",narrow["over"]<=0.5 and narrow["after"]>=0,narrow)
     print(v)
     check("阅读量默认放进点赞那一格的右半边(和点赞数隔开),只放一个",v[0] and v[0]["inLike"] and v[0]["gap"]>=10 and v[0]["n"]==1,v)
     check("阅读量文字:10 万次显示成「10万」;300 次显示「300」",v[0]["text"]=="10万" and v[1]["text"]=="300",[x and x["text"] for x in v])

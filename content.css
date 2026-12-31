@@ -443,8 +443,8 @@ html.fl-size-xl .fl-pot { font-size: 17px; line-height: 24px; padding: 5px 14px;
 .fl-views { display: inline-flex; align-items: center; gap: 4px; flex: none; font-size: 13px; line-height: 16px; color: rgb(113, 118, 123); white-space: nowrap; cursor: default; }
 .fl-views svg { display: block; }
 .fl-views i { font-style: normal; }
-.fl-views.bar { margin-left: auto; padding: 0 8px 0 12px; }
-div:has(> .fl-views.bar):not([role="group"]) { display: flex !important; flex-direction: row !important; align-items: center; }
+.fl-views.bar { order: 1; margin-left: auto; padding: 0 8px 0 12px; }
+div:has(> .fl-views.bar):not([role="group"]) { display: flex !important; flex-direction: row !important; align-items: center; min-width: max-content !important; }   /* 窄窗口时这一格要能撑开,否则阅读量会压到 Grok / 书签上 */
 .fl-views.header { margin-left: 6px; }
 
 /* 帖子操作栏里的截图按钮 */

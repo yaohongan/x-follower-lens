@@ -1197,7 +1197,7 @@
       return cell.tagName === "DIV" && cell.firstElementChild ? [cell, null] : [bar, cell.nextSibling];
     };
     if (listed && pos === "header") { const slot = XD.timeSlot(article); if (slot && slot.parentElement) { host = slot.parentElement; ref = slot.nextSibling; } }
-    else if (listed && pos === "bar") { const bar = XD.actionBar(article); if (bar && !bar.native) { [host, ref] = likeSlot(bar.el); } }
+    else if (listed && pos === "bar") { const bar = XD.actionBar(article); if (bar && !bar.native && !(bar.el.clientWidth && bar.el.clientWidth < 320)) { [host, ref] = likeSlot(bar.el); } }   // 窄到 320 以下连回复和转推都要挤在一起,不放
     if (!host) { if (old) old.remove(); return; }
     const text = P.fmt(info.views);
     const sig = pos + "|" + text;
