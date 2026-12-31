@@ -154,7 +154,7 @@ ${over}${pays}
 <button type="button" class="more" data-act="copycal">复制我的校准数据(不含账号名;愿意的话发给开发者,用来整理参考表) ${ICON.chev}</button>`;
     return `<div class="card">${head}
 <div class="prog"><div class="big">≈ ${usd(fc.full.mid)}<small> 整期 · 区间 ${usd(fc.full.low)} – ${usd(fc.full.high)}</small></div></div>
-<div class="sub"><span>已过 ${fc.dayIdx} / ${fc.period} 天 · 到今天约 ${usd(fc.soFar.mid)}</span><span>蓝 V 曝光预计 ${fmtK(fc.vFull)}</span></div>
+<div class="sub"><span>第 ${fc.dayIdx} / ${fc.period} 天 · 已记 ${fc.known} 天,约 ${usd(fc.soFar.mid)}</span><span>蓝 V 曝光预计 ${fmtK(fc.vFull)}</span></div>
 <div class="pbar"><i style="width:${cover}%"></i></div>
 ${fc.prevV ? `<div class="sub cmp"><span>${cmpText(fc.vFull, fc.prevV)}</span></div>` : ""}
 <div class="sub"><span>要拿到 ${usd(fc.min)},本期蓝 V 曝光约需 ${fmtK(fc.needV)}(单价取低端则需 ${fmtK(fc.needVLow)})</span></div>
