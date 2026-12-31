@@ -83,8 +83,10 @@
     if (found) unCache.set(article, found);
     return found;
   }
-  // 引用卡片(被引用的那条推文)。里面的链接、编号都是别人的。旧版 quoteTweet;新版 embedded-tweet-frame
-  const inQuote = (el) => !!el.closest('[data-testid="quoteTweet"], [data-slot="embedded-tweet-frame"]');
+  // 引用卡片(被引用的那条推文)。里面的链接、编号都是别人的。新版 embedded-tweet-frame;
+  // 旧版没有专门标记,是一个「可点击的块,里面又有一个名字区」
+  const QUOTE = '[data-testid="quoteTweet"], [data-slot="embedded-tweet-frame"], div[role="link"]:has([data-testid="User-Name"])';
+  const inQuote = (el) => !!el.closest(QUOTE);
   // 这条推文自己的编号。时间线:名字区里的那条 /status/ 链接(发布时间)。
   // 详情页:发布时间在正文和引用卡片下面,不在名字区里 → 找「卡片之外、地址正好是 /作者/status/编号(或后面带 /analytics)」的链接。认不出就返回 null,绝不猜
   function ownStatusId(article) {
@@ -195,5 +197,5 @@
     return h1.parentElement;
   }
 
-  root.FollowerLensDom = { PROFILE_RE, RESERVED, handleLink, handleOf, cellHandle, primaryColumn, sidebarColumn, inSidebar, meHandle, isTweet, tweets, userName, actionBar, timeSlot, inQuote, ownStatusId, avatarOf, avatarFor, userCells, cellAnchor, bigAvatarLink, profileAct, profileName };
+  root.FollowerLensDom = { PROFILE_RE, RESERVED, handleLink, handleOf, cellHandle, primaryColumn, sidebarColumn, inSidebar, meHandle, isTweet, tweets, userName, actionBar, timeSlot, QUOTE, inQuote, ownStatusId, avatarOf, avatarFor, userCells, cellAnchor, bigAvatarLink, profileAct, profileName };
 })(typeof window !== "undefined" ? window : globalThis);

@@ -30,7 +30,7 @@
     return out;
   }
   const tidy = (s) => String(s || "").replace(/(\s*https:\/\/t\.co\/\w+)+/g, "").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&amp;/g, "&").replace(/\n{3,}/g, "\n\n").trim();
-  const QUOTE = '[data-testid="quoteTweet"], [data-slot="embedded-tweet-frame"]';
+  const QUOTE = window.FollowerLensDom.QUOTE;
 
   const letters = (s) => String(s || "").replace(/[^\p{L}\p{N}]/gu, "").toLowerCase();
   // 从页面上的这条推文里取正文、配图、引用帖。以页面上显示的文字为准(X 翻译过的就截译文)。
@@ -60,7 +60,7 @@
     if (q) {
       const qb = q.querySelector('[data-testid="tweetText"], div[dir="auto"][lang]');
       const at = [...q.querySelectorAll('span, div[dir="ltr"]')].map((e) => (e.textContent || "").trim()).find((t) => /^@\w{1,15}$/.test(t)) || "";
-      const nm = q.querySelector('[dir="auto"]');
+      const nm = q.querySelector('[data-testid="User-Name"] [dir]') || q.querySelector('[dir="auto"]');
       quote = { name: nm && nm !== qb ? textOf(nm).trim() : "", handle: at, text: qb ? tidy(textOf(qb)) : "" };
       // 引用的是长文章:没有带 lang 的正文,只有标题和摘要两块
       if (!quote.text) quote.text = [...q.querySelectorAll('div[dir="auto"]')].filter((e) => e !== nm).map((e) => tidy(textOf(e))).filter(Boolean).join("\n");

@@ -34,10 +34,21 @@ ZH="2026，作为一名独立创业者\n\n💰 靠我的公司赚了钱\n⛔️ 
 CARD='<div><img src="https://pbs.twimg.com/media/cover?format=png&amp;name=small" width=300><div><span><svg width=10 height=10></svg>文章</span></div><div dir="auto">长文章标题</div><div dir="auto">长文章摘要</div></div>'
 LONG="长推开头。\n"+"\n\n".join(f"第 {i} 段：这是只有接口全文里才有的内容，用来确认截图拿到的是完整版本。" for i in range(1,9))+"\nhttps://t.co/abc123"
 MENUJS="""var IT=t=>'<div><div role="menuitem" id="m'+t+'" data-slot="xds-menu-item" style="display:flex"><span><svg width="20" height="20"></svg></span><div>'+t+'</div></div></div>'; document.addEventListener("click",e=>{const b=e.target.closest('[data-engagement-action=share]');if(!b)return;const open=b.getAttribute("aria-expanded")==="true";  const old=document.getElementById("menuportal");if(old)old.remove();document.querySelectorAll('[data-engagement-action=share]').forEach(x=>x.setAttribute("aria-expanded","false"));if(open)return;  b.setAttribute("aria-expanded","true");b.parentElement.append(document.createElement("i"));b.setAttribute("aria-controls","menu1");const d=document.createElement("div");d.id="menuportal";  d.innerHTML='<div role="menu" id="menu1" data-share-menu="" style="position:fixed;top:10px;right:10px;width:220px;background:#fff;border:1px solid #ccc"><div>'+IT("通过聊天发送")+IT("复制链接")+'</div></div>';document.body.append(d)})"""
+# X 的旧版页面(2026-12-31 又出现):分享按钮没有任何标记;引用帖只是个可点击的块;菜单项全装在一个 Dropdown 盒子里
+OLDQUOTE=('<div role="link" tabindex="0"><div data-testid="User-Name"><div dir="ltr"><span>旧版被引用的人</span></div><div dir="ltr"><span>@oldq</span></div></div>'
+       '<div data-testid="tweetText" lang="zh">旧版引用帖的正文。</div><img src="https://pbs.twimg.com/media/oldq?format=png&amp;name=small" width=100></div>')
+def oldart(tid,body,extra):
+    h=art(tid,body,extra).replace('data-engagement-action="share"','aria-label="分享帖子"')
+    return h.replace('<div style="display:flex;height:40px">','<div data-testid="User-Name" style="display:flex;height:40px">')
+OLDMENUJS="""var OI=t=>'<div role="menuitem" style="display:flex"><div><svg class="r-icon" width="18" height="18"></svg></div><div><div dir="ltr"><span>'+t+'</span></div></div></div>';
+var closeOld=()=>{const o=document.getElementById("oldlayer");if(o)o.remove();document.querySelectorAll('[aria-label="分享帖子"]').forEach(x=>x.setAttribute("aria-expanded","false"))};
+document.addEventListener("click",e=>{const b=e.target.closest('[aria-label="分享帖子"]');if(!b)return;b.setAttribute("aria-expanded","true");const d=document.createElement("div");d.id="oldlayer";
+d.innerHTML='<div role="menu" style="position:fixed;top:10px;right:10px;width:220px;background:#fff;border:1px solid #ccc"><div><div data-testid="Dropdown">'+OI("通过聊天发送")+OI("复制链接")+'</div></div></div>';
+d.addEventListener("keydown",k=>{if(k.key==="Escape")closeOld()});document.body.append(d)})"""
 HTML=('<!doctype html><html><head><meta charset="utf-8"></head><body style="margin:20px;font-family:sans-serif"><nav aria-label="主要"><a aria-label="个人资料" href="/meme">me</a></nav>'
-  f'<main style="width:600px">{art(1,body1)}{art(2,body2)}{art(3,body1,MEDIA+QUOTE)}{art(4,body1,ARTICLEQ)}{art(5,TRBODY)}{art(6,"",CARD)}{art(7,body1)}</main>'
-  '<script>var x=new XMLHttpRequest();x.open("GET","https://api.x.com/graphql/abc/HomeTimeline");x.send();'+MENUJS+'</script></body></html>')
-data=json.dumps({"data":[tweet(1,FULL),tweet(2,"长推开头。\n\n第 1 段：这是只有…",LONG),tweet(3,FULL),tweet(4,FULL),dict(tweet(5,EN),grok_translated_post_with_availability={"data":{"translation":ZH}}),tweet(6,""),dict(tweet(7,FULL),article={"article_results":{"result":{}}})]})
+  f'<main style="width:600px">{art(1,body1)}{art(2,body2)}{art(3,body1,MEDIA+QUOTE)}{art(4,body1,ARTICLEQ)}{art(5,TRBODY)}{art(6,"",CARD)}{art(7,body1)}{oldart(8,body1,MEDIA+OLDQUOTE)}</main>'
+  '<script>var x=new XMLHttpRequest();x.open("GET","https://api.x.com/graphql/abc/HomeTimeline");x.send();'+MENUJS+';'+OLDMENUJS+'</script></body></html>')
+data=json.dumps({"data":[tweet(1,FULL),tweet(2,"长推开头。\n\n第 1 段：这是只有…",LONG),tweet(3,FULL),tweet(4,FULL),dict(tweet(5,EN),grok_translated_post_with_availability={"data":{"translation":ZH}}),tweet(6,""),dict(tweet(7,FULL),article={"article_results":{"result":{}}}),tweet(8,FULL)]})
 ok=True
 def check(n,c,e=""):
     global ok; ok&=bool(c); print(("PASS " if c else "FAIL ")+n,e)
@@ -118,6 +129,15 @@ with sync_playwright() as p:
     check("表情开头的行分两栏,换行后和文字对齐",[e["icon"] for e in em]==["💰","⛔️"] and all(e["indent"] for e in em),em)
     download("emoji")
     check("X 翻译过的帖子:截译文(折叠的用完整译文),不是英文原文","0 次会议，这行只有完整译文里有" in c["text"] and "solo entrepreneur" not in c["text"] and c["title"]=="2026，作为一名独立创业者",c["text"][:80])
+    pg.keyboard.press("Escape")
+    pg.click('article >> nth=7 >> [aria-label=分享帖子]'); pg.wait_for_timeout(350)
+    g=pg.evaluate(MENU)
+    check("旧版页面:分享菜单里也有「生成分享图」",g and g[0]=="生成分享图C" and len(g)==3,g)
+    check("旧版页面:图标沿用 X 的样式类",pg.evaluate("document.querySelector('.fl-shot-item svg').getAttribute('class')")=="r-icon")
+    pg.click(".fl-shot-item")
+    check("旧版页面:点菜单项打开弹窗,菜单收起",poll(pg,f"{OPEN} && {READY}") and pg.evaluate("!document.querySelector('[role=menu]')"))
+    c=card()
+    check("旧版页面:引用帖单独成框,它的图不混进配图",len(c["imgs"])==2 and all(s in (c["quote"] or "") for s in ("旧版被引用的人","@oldq","旧版引用帖的正文")),c)
     pg.keyboard.press("Escape")
     eid=ctx.service_workers[0].url.split("/")[2] if ctx.service_workers else ctx.wait_for_event("serviceworker").url.split("/")[2]
     pop=ctx.new_page(); pop.goto(f"chrome-extension://{eid}/popup.html?all=1"); pop.wait_for_timeout(600)

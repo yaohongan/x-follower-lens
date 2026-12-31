@@ -1216,23 +1216,35 @@
   // 分享菜单是点开时才临时生成、挂在页面最外层的;认出它是哪条帖子的(靠展开中的分享按钮),照着现成的菜单项复制一项插到最上面
   function addShareItem() {
     if (!shotOn()) return;
-    const btn = document.querySelector('button[data-engagement-action="share"][aria-expanded="true"]');
+    // 分享按钮:新版有 data-engagement-action;旧版(X 会把一部分人切回去)什么标记都没有,只能认按钮的说明文字
+    const btn = [...document.querySelectorAll('article button[aria-haspopup="menu"][aria-expanded="true"]')]
+      .find((b) => b.dataset.engagementAction === "share" || /分享|Share/i.test(b.getAttribute("aria-label") || ""));
     const article = btn && btn.closest("article");
     if (!article || isLongArticle(article)) return;
-    const menu = document.getElementById(btn.getAttribute("aria-controls")) || document.querySelector('[role="menu"][data-share-menu]');
+    const menu = document.getElementById(btn.getAttribute("aria-controls")) || document.querySelector('[role="menu"][data-share-menu], [role="menu"]:has([data-testid="Dropdown"])');
     const tpl = menu && !menu.querySelector(".fl-shot-item") && menu.querySelector('[role="menuitem"]');
     if (!tpl) return;
-    const wrap = tpl.parentElement === menu ? null : tpl.parentElement;   // X 的每个菜单项外面还包了一层
+    const wrap = tpl.parentElement !== menu && tpl.parentElement.children.length === 1 ? tpl.parentElement : null;   // 新版每个菜单项外面单独包一层;旧版是所有项装在一个盒子里
     const row = (wrap || tpl).cloneNode(true);
     const item = row.matches('[role="menuitem"]') ? row : row.querySelector('[role="menuitem"]');
     item.removeAttribute("id"); item.removeAttribute("data-highlighted");
     item.classList.add("fl-shot-item");
     const icon = item.firstElementChild, label = item.lastElementChild;
     if (!icon || !label || icon === label) return;
+    const oldSvg = icon.querySelector("svg"), svgClass = oldSvg && oldSvg.getAttribute("class");
     icon.innerHTML = CAMERA;
-    label.textContent = "生成分享图";
-    const key = document.createElement("span"); key.className = "fl-shot-key"; key.textContent = "C"; label.append(key);
-    item.addEventListener("click", (e) => { e.preventDefault(); e.stopPropagation(); btn.click(); hideTip(); openShot(article); });   // 再点一下分享按钮 = 收起菜单
+    if (svgClass) icon.firstElementChild.setAttribute("class", svgClass);   // 沿用 X 的图标尺寸和颜色
+    let slot = label;   // 文字样式挂在最里层那个元素上,直接改外层会丢样式
+    while (slot.children.length === 1) slot = slot.firstElementChild;
+    slot.textContent = "生成分享图";
+    const key = document.createElement("span"); key.className = "fl-shot-key"; key.textContent = "C"; slot.append(key);
+    item.addEventListener("click", (e) => {
+      e.preventDefault(); e.stopPropagation();
+      // 收起菜单:新版再点一下分享按钮;旧版的菜单盖住了整页,发一个 Esc 给它
+      if (btn.dataset.engagementAction) btn.click();
+      else for (const type of ["keydown", "keyup"]) item.dispatchEvent(new KeyboardEvent(type, { key: "Escape", code: "Escape", keyCode: 27, bubbles: true }));
+      hideTip(); openShot(article);
+    });
     const first = wrap || tpl;
     first.parentElement.insertBefore(row, first);
   }
