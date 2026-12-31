@@ -134,6 +134,8 @@ with sync_playwright() as p:
     g=pg.evaluate(MENU)
     check("旧版页面:分享菜单里也有「生成分享图」",g and g[0]=="生成分享图C" and len(g)==3,g)
     check("旧版页面:图标沿用 X 的样式类",pg.evaluate("document.querySelector('.fl-shot-item svg').getAttribute('class')")=="r-icon")
+    pg.add_style_tag(content=".r-icon{fill:currentColor}")
+    check("旧版页面:相机是线条图标,不被 X 的样式涂成实心",pg.evaluate("getComputedStyle(document.querySelector('.fl-shot-item svg')).fill")=="none")
     pg.click(".fl-shot-item")
     check("旧版页面:点菜单项打开弹窗,菜单收起",poll(pg,f"{OPEN} && {READY}") and pg.evaluate("!document.querySelector('[role=menu]')"))
     c=card()
