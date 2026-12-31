@@ -85,14 +85,18 @@ with sync_playwright() as p:
     ft=pg.evaluate("document.querySelector('article .fl-flow').textContent")
     check("头像上有超出盒子的装饰(排名牌等)时,流速标照样带文字,不缩成只剩图标","/分" in ft,ft)
     lite_bar="document.querySelectorAll('article')[1].querySelector('[data-engagement-action]').parentElement"
-    lt=pg.evaluate(f"(()=>{{const a=document.querySelectorAll('article')[1],e=a.querySelector('.fl-views');return {{group:!!a.querySelector('[role=group]'),badge:!!a.querySelector('.fl-badge'),ring:!!a.querySelector('.fl-ring'),views:!!e&&e.parentElement==={lite_bar}}}}})()")
+    lt=pg.evaluate(f"(()=>{{const a=document.querySelectorAll('article')[1],e=a.querySelector('.fl-views');return {{group:!!a.querySelector('[role=group]'),badge:!!a.querySelector('.fl-badge'),ring:!!a.querySelector('.fl-ring'),views:!!e&&e.parentElement===a.querySelector('[data-engagement-action=like]')}}}})()")
     check("简化版操作栏(没有 role=group)的推文:徽标、头像环、阅读量照样出",not lt["group"] and lt["badge"] and lt["ring"] and lt["views"],lt)
     pg.evaluate(f"(()=>{{const b={lite_bar},n=b.cloneNode(true);n.querySelectorAll('.fl-views').forEach(x=>x.remove());n.setAttribute('role','group');b.replaceWith(n)}})()"); pg.wait_for_timeout(600)
     up=pg.evaluate("(()=>{const a=document.querySelectorAll('article')[1],g=a.querySelector('[role=group]');return {n:a.querySelectorAll('.fl-views').length,inBar:!!g.querySelector('.fl-views'),badge:a.querySelectorAll('.fl-badge').length}})()")
     check("X 把它换成完整版操作栏后:阅读量补回来,且不重复",up["n"]==1 and up["inBar"] and up["badge"]==1,up)
-    v=pg.evaluate("[...document.querySelectorAll('article')].map(a=>{const e=a.querySelector('.fl-views'),g=a.querySelector('[role=group]');return e?{text:e.innerText.trim(),inGroup:e.parentElement===g,beforeLast:e.nextElementSibling===g.lastElementChild,n:a.querySelectorAll('.fl-views').length}:null})")
+    v=pg.evaluate("[...document.querySelectorAll('article')].map(a=>{const e=a.querySelector('.fl-views'),g=a.querySelector('[role=group]');return e?{text:e.innerText.trim(),inLike:e.parentElement===g.children[2],gap:e.getBoundingClientRect().left-e.parentElement.querySelector('button').getBoundingClientRect().right,n:a.querySelectorAll('.fl-views').length}:null})")
+    # 阅读量放进去前后,X 自己的按钮位置不能动
+    BTN="[...document.querySelector('article [role=group]').querySelectorAll('button')].map(b=>Math.round(b.getBoundingClientRect().left))"
+    moved=pg.evaluate(f"(()=>{{const a={BTN};const e=document.querySelector('article .fl-views'),h=e.parentElement;e.remove();const b={BTN};h.append(e);return [a,b]}})()")
+    check("放进阅读量前后,回复/转推/点赞/分享的位置一点没动",moved[0]==moved[1],moved)
     print(v)
-    check("阅读量默认放进操作栏(倒数第二格,Grok/书签/分享那一格前面),只放一个",v[0] and v[0]["inGroup"] and v[0]["beforeLast"] and v[0]["n"]==1,v)
+    check("阅读量默认放进点赞那一格的右半边(和点赞数隔开),只放一个",v[0] and v[0]["inLike"] and v[0]["gap"]>=10 and v[0]["n"]==1,v)
     check("阅读量文字:10 万次显示成「10万」;300 次显示「300」",v[0]["text"]=="10万" and v[1]["text"]=="300",[x and x["text"] for x in v])
     eid="".join(chr(ord("a")+int(c,16)) for c in hashlib.sha256(EXT.encode()).hexdigest()[:32])
     pop=ctx.new_page(); pop.goto(f"chrome-extension://{eid}/popup.html?all=1"); pop.wait_for_timeout(600)

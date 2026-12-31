@@ -1188,8 +1188,16 @@
     const detail = /\/status\/\d+(\/(photo|video)\/\d+|\/analytics)?\/?$/.test(location.pathname);
     const listed = settings.enabled && !detail && info && info.views >= 1;
     let host = null, ref = null;
+    // 操作栏里跟在点赞后面:放进点赞那一格的右半边空档,X 自己的按钮一个都不挪(插在分享前面的话,会挤进收藏和分享中间)
+    const likeSlot = (bar) => {
+      const kids = [...bar.children].filter((c) => !c.matches(".fl-views, .fl-pot"));
+      const hit = '[data-testid="like"], [data-testid="unlike"], [data-engagement-action*="like" i]';
+      const cell = kids.find((c) => c.matches(hit) || c.querySelector(hit)) || kids[2];
+      if (!cell) return [bar, bar.lastElementChild];
+      return cell.tagName === "DIV" && cell.firstElementChild ? [cell, null] : [bar, cell.nextSibling];
+    };
     if (listed && pos === "header") { const slot = XD.timeSlot(article); if (slot && slot.parentElement) { host = slot.parentElement; ref = slot.nextSibling; } }
-    else if (listed && pos === "bar") { const bar = XD.actionBar(article); if (bar && !bar.native) { host = bar.el; ref = host.lastElementChild; } }
+    else if (listed && pos === "bar") { const bar = XD.actionBar(article); if (bar && !bar.native) { [host, ref] = likeSlot(bar.el); } }
     if (!host) { if (old) old.remove(); return; }
     const text = P.fmt(info.views);
     const sig = pos + "|" + text;
