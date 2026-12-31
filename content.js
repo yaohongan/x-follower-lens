@@ -752,10 +752,12 @@
     const pot = prev && prev.classList.contains("fl-pot") ? prev : null;
     const leftEdge = pot ? pot.getBoundingClientRect().left : cr.left;
     let L = Infinity, ref = null;
-    for (const b of art.querySelectorAll('button, [role="button"]')) {
-      if (chip.contains(b) || un.contains(b) || (pot && pot.contains(b))) continue;
+    // 链接也要让开:自己帖子右上角的「推广」是个链接不是按钮,只看按钮的话标会贴到更右边的按钮旁、正好压住它
+    for (const b of art.querySelectorAll('button, [role="button"], a[href]')) {
+      if (chip.contains(b) || b.contains(chip) || un.contains(b) || (pot && pot.contains(b))) continue;
       const r = b.getBoundingClientRect();
       if (!r.width || !r.height || r.top < ur.top - 12 || r.top > ur.bottom + 4 || r.left <= ur.left + 60) continue;
+      if (b.tagName === "A" && (r.top > ur.top + 24 || b.closest('[data-testid="tweetText"]'))) continue;   // 正文里的链接不算头部的东西
       if (r.left >= L) continue;
       const cs = getComputedStyle(b);
       if (cs.visibility === "hidden" || cs.opacity === "0" || cs.display === "none") continue;

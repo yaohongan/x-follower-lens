@@ -32,6 +32,22 @@
   const tidy = (s) => String(s || "").replace(/(\s*https:\/\/t\.co\/\w+)+/g, "").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&amp;/g, "&").replace(/\n{3,}/g, "\n\n").trim();
   const QUOTE = window.FollowerLensDom.QUOTE;
 
+  // 页面上的配图版式。能整排看全 → boxes(每张在整块里的百分比位置)+ frame(整块的高宽比、占正文栏的宽度);
+  // 横向滑动的相册(有的图在画面外)→ 只给每张的高宽比,截图里排两列、每张按页面上的比例,不裁
+  function mediaLayout(rects, article, body) {
+    if (!rects.length || rects.some((r) => r.width < 20 || r.height < 20)) return {};
+    const x = Math.min(...rects.map((r) => r.left)), y = Math.min(...rects.map((r) => r.top));
+    const w = Math.max(...rects.map((r) => r.right)) - x, h = Math.max(...rects.map((r) => r.bottom)) - y;
+    const a = article.getBoundingClientRect();
+    if (x < a.left - 2 || x + w > a.right + 2) return { ratios: rects.map((r) => r.width / r.height) };
+    const col = body ? body.getBoundingClientRect().width : 0;
+    const pct = (v, base) => +(v / base * 100).toFixed(3);
+    return {
+      boxes: rects.map((r) => [pct(r.left - x, w), pct(r.top - y, h), pct(r.width, w), pct(r.height, h)]),
+      frame: { aspect: +(w / h).toFixed(4), width: col > w + 8 ? pct(w, col) : 100 },
+    };
+  }
+
   const letters = (s) => String(s || "").replace(/[^\p{L}\p{N}]/gu, "").toLowerCase();
   // 从页面上的这条推文里取正文、配图、引用帖。以页面上显示的文字为准(X 翻译过的就截译文)。
   // fulls = 接口里的全文 [译文, 原文]:只在页面把长推折叠了时用,挑和页面开头对得上的那个。after = @用户名 链接(正文在它后面)
@@ -51,12 +67,15 @@
       const full = (fulls || []).find((f) => f && f.length > text.length && letters(f).startsWith(head));
       if (full) { text = full; complete = true; }
     }
-    const media = [], video = [];   // video[i] = 第 i 张是视频 / 动图的封面(图上要画 ▶,不然看着像张普通图甚至黑块)
+    const media = [], video = [], rects = [];   // rects[i] = 第 i 张在页面上实际占的位置,截图照着摆   // video[i] = 第 i 张是视频 / 动图的封面(图上要画 ▶,不然看着像张普通图甚至黑块)
     for (const n of article.querySelectorAll('img[src*="pbs.twimg.com/"], video[poster]')) {
       const src = n.tagName === "VIDEO" ? n.poster : n.src;
       if (!own(n) || !/pbs\.twimg\.com\/(media|tweet_video_thumb|ext_tw_video_thumb|amplify_video_thumb|card_img)\//.test(src)) continue;
       const url = src.replace(/([?&]name=)\w+/, "$1medium");
-      if (!media.includes(url) && media.length < 4) { media.push(url); video.push(n.tagName === "VIDEO" || /video_thumb\//.test(src)); }
+      if (!media.includes(url) && media.length < 4) {
+        media.push(url); video.push(n.tagName === "VIDEO" || /video_thumb\//.test(src));
+        rects.push((n.closest('[data-testid="tweetPhoto"]') || n).getBoundingClientRect());   // 看得见的那个框,图在里面按「铺满、居中」放
+      }
     }
     let quote = null;
     const q = article.querySelector(QUOTE);
@@ -69,7 +88,7 @@
       if (!quote.text) quote.text = [...q.querySelectorAll('div[dir="auto"]')].filter((e) => e !== nm).map((e) => tidy(textOf(e))).filter(Boolean).join("\n");
       if (!quote.text && !quote.handle) quote = null;
     }
-    return { text: tidy(text), media, video, quote, cut: !complete };
+    return { text: tidy(text), media, video, ...mediaLayout(rects, article, body), quote, cut: !complete };
   }
 
   // ---------- 排版结构 ----------
@@ -215,6 +234,8 @@ li{font-weight:700;margin:12px 0;align-items:center}.mk{width:34px;height:34px;l
 .cv .em{display:flex;align-items:baseline;gap:.4em}.ei{flex:none}
 .cv .media{display:grid;grid-template-columns:1fr 1fr;gap:6px;margin-top:18px}.media img{width:100%;height:170px;object-fit:cover;border-radius:12px;display:block}.media.one{display:block}.media.one img{height:auto;max-height:520px}.media.three .m:first-child{grid-column:span 2}.media.three .m:first-child img{height:220px}
 .cv .m{position:relative;min-width:0}.cv .play{position:absolute;left:50%;top:50%;width:56px;height:56px;margin:-28px 0 0 -28px;border-radius:50%;background:rgba(0,0,0,.6);border:2px solid #fff}.play:after{content:"";position:absolute;left:19px;top:14px;border-left:20px solid #fff;border-top:12px solid transparent;border-bottom:12px solid transparent}
+.cv .media.as{display:block;position:relative;overflow:hidden;border-radius:14px}.cv .media.as .m{position:absolute}.cv .media.as img{width:100%;height:100%;max-height:none;border-radius:0}
+.cv .media.free{align-items:start}.cv .media.free .m{grid-column:auto}.cv .media.free .m img{height:auto;max-height:none}
 .cv .quote{margin-top:16px;padding:12px 14px;border:1px solid rgba(128,128,128,.34);border-radius:14px;font-size:.84em;line-height:1.55}.quote b{margin-right:6px}.quote span{opacity:.65}.cv .quote p{margin-top:4px;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:8;overflow:hidden}
 .cv .end{font-weight:900;font-size:20px;margin-top:22px}
 .cv .st{display:flex;flex-wrap:wrap;gap:4px 16px;margin-top:20px;padding-top:13px;border-top:1px solid rgba(128,128,128,.22);font-size:12.5px;line-height:1.5}`;
@@ -242,7 +263,11 @@ li{font-weight:700;margin:12px 0;align-items:center}.mk{width:34px;height:34px;l
     const body = blocks.map((b) => b.items
       ? `<ul>${b.items.map((x, i) => `<li><span class="mk">${t.marker(i)}</span><span class="tx">${esc(x)}</span></li>`).join("")}</ul>`
       : `<p>${lines(b.lines)}</p>`).join("");
-    const media = d.media && d.media.length ? `<div class="media${d.media.length === 1 ? " one" : d.media.length === 3 ? " three" : ""}">${d.media.map((m, i) => `<div class="m"><img src="${esc(m)}" alt=""/>${d.video && d.video[i] ? '<i class="play"></i>' : ""}</div>`).join("")}</div>` : "";
+    const n = d.media ? d.media.length : 0, boxed = d.boxes && d.boxes.length === n, rated = d.ratios && d.ratios.length === n;
+    const tile = (m, i, style) => `<div class="m"${style ? ` style="${style}"` : ""}><img src="${esc(m)}" alt=""${rated ? ` style="aspect-ratio:${+d.ratios[i]}"` : ""}/>${d.video && d.video[i] ? '<i class="play"></i>' : ""}</div>`;
+    const media = !n ? "" : boxed
+      ? `<div class="media as" style="width:${+d.frame.width}%;aspect-ratio:${+d.frame.aspect}">${d.media.map((m, i) => tile(m, i, d.boxes[i].map((v, k) => `${["left", "top", "width", "height"][k]}:${+v}%`).join(";"))).join("")}</div>`
+      : `<div class="media${rated ? " free" : ""}${n === 1 ? " one" : n === 3 ? " three" : ""}">${d.media.map((m, i) => tile(m, i)).join("")}</div>`;
     const q = d.quote ? `<div class="quote"><b>${esc(d.quote.name)}</b><span>${esc(d.quote.handle)}</span><p>${esc(d.quote.text)}</p></div>` : "";
     // 顺序和原帖一致:结尾那句是正文的一部分,有配图或引用帖时要排在它们前面
     const closing = end ? `<div class="end">${esc(end)}</div>` : "";
@@ -353,7 +378,9 @@ label{display:flex;gap:8px;align-items:center;cursor:pointer;margin-top:4px}.msg
     paint();
     const [avatar, ...media] = await Promise.all([data.avatar, ...(data.media || [])].map(inline));
     if (host !== h) return;
-    d = { ...data, avatar, media: media.filter(Boolean), video: (data.video || []).filter((_, i) => media[i]) };   // 没取到的图连同它的标记一起去掉
+    const got = (list) => list && list.filter((_, i) => media[i]);
+    // 有图没取到时版式对不上了,退回按比例排
+    d = { ...data, avatar, media: media.filter(Boolean), video: got(data.video), ratios: got(data.ratios), boxes: media.every(Boolean) ? data.boxes : null };   // 没取到的图连同它的标记一起去掉
     paint();
     root.querySelectorAll("button:disabled").forEach((b) => (b.disabled = false));
     msg.textContent = data.cut ? "这条长推只拿到了开头。点进帖子详情页再截,就是全文" : media.length !== d.media.length || (data.avatar && !avatar) ? "有图片没取到,图里先省略了" : "";

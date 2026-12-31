@@ -49,11 +49,14 @@ var closeOld=()=>{const o=document.getElementById("oldlayer");if(o)o.remove();do
 document.addEventListener("click",e=>{const b=e.target.closest('[aria-label="分享帖子"]');if(!b)return;b.setAttribute("aria-expanded","true");const d=document.createElement("div");d.id="oldlayer";
 d.innerHTML='<div role="menu" style="position:fixed;top:10px;right:10px;width:220px;background:#fff;border:1px solid #ccc"><div><div data-testid="Dropdown">'+OI("通过聊天发送")+OI("复制链接")+'</div></div></div>';
 d.addEventListener("keydown",k=>{if(k.key==="Escape")closeOld()});document.body.append(d)})"""
+def photo(n,w,h): return f'<div data-testid="tweetPhoto" style="width:{w}px;height:{h}px;flex:none;overflow:hidden"><img src="https://pbs.twimg.com/media/{n}?format=png&amp;name=small" style="width:100%;height:100%;object-fit:cover"></div>'
+TWO=f'<div style="display:flex;gap:4px;width:540px">{photo("p1",300,500)}{photo("p2",230,500)}</div>'
+SLIDE=f'<div style="display:flex;gap:4px;width:540px;overflow:auto">{photo("s1",250,500)}{photo("s2",250,500)}{photo("s3",250,500)}</div>'
 OLDBODY=f'<div dir="auto" lang="zh" data-testid="tweetText" style="white-space:pre-wrap">{FULL}</div>'
 HTML=('<!doctype html><html><head><meta charset="utf-8"></head><body style="margin:20px;font-family:sans-serif"><nav aria-label="主要"><a aria-label="个人资料" href="/meme">me</a></nav>'
-  f'<main style="width:600px">{art(1,body1)}{art(2,body2)}{art(3,body1,MEDIA+QUOTE)}{art(4,body1,ARTICLEQ)}{art(5,TRBODY)}{art(6,"",CARD)}{art(7,body1)}{oldart(8,body1,MEDIA+OLDQUOTE)}{art(9,body1,VIDEO)}{oldfocal(10,HIDDEN+OLDBODY,MEDIA)}{oldfocal(11,HIDDEN,MEDIA)}</main>'
+  f'<main style="width:600px">{art(1,body1)}{art(2,body2)}{art(3,body1,MEDIA+QUOTE)}{art(4,body1,ARTICLEQ)}{art(5,TRBODY)}{art(6,"",CARD)}{art(7,body1)}{oldart(8,body1,MEDIA+OLDQUOTE)}{art(9,body1,VIDEO)}{oldfocal(10,HIDDEN+OLDBODY,MEDIA)}{oldfocal(11,HIDDEN,MEDIA)}{oldfocal(12,OLDBODY,"")}{oldfocal(13,OLDBODY,TWO)}{oldfocal(14,OLDBODY,SLIDE)}</main>'
   '<script>var x=new XMLHttpRequest();x.open("GET","https://api.x.com/graphql/abc/HomeTimeline");x.send();'+MENUJS+';'+OLDMENUJS+'</script></body></html>')
-data=json.dumps({"data":[tweet(1,FULL),tweet(2,"长推开头。\n\n第 1 段：这是只有…",LONG),tweet(3,FULL),tweet(4,FULL),dict(tweet(5,EN),grok_translated_post_with_availability={"data":{"translation":ZH}}),tweet(6,""),dict(tweet(7,FULL),article={"article_results":{"result":{}}}),tweet(8,FULL),tweet(9,FULL),tweet(10,FULL),tweet(11,"")]})
+data=json.dumps({"data":[tweet(1,FULL),tweet(2,"长推开头。\n\n第 1 段：这是只有…",LONG),tweet(3,FULL),tweet(4,FULL),dict(tweet(5,EN),grok_translated_post_with_availability={"data":{"translation":ZH}}),tweet(6,""),dict(tweet(7,FULL),article={"article_results":{"result":{}}}),tweet(8,FULL),tweet(9,FULL),tweet(10,FULL),tweet(11,""),tweet(12,FULL),tweet(13,FULL),tweet(14,FULL)]})
 ok=True
 def check(n,c,e=""):
     global ok; ok&=bool(c); print(("PASS " if c else "FAIL ")+n,e)
@@ -156,6 +159,16 @@ with sync_playwright() as p:
     download("video"); pg.keyboard.press("Escape")
     def open_by_key(i):
         pg.hover(f"article >> nth={i} >> img >> nth=0"); pg.keyboard.press("c"); return poll(pg,f"{OPEN} && {READY}")
+    def layout(i):
+        page=pg.evaluate(f"(()=>{{const a=document.querySelectorAll('article')[{i}];return [...a.querySelectorAll('img[src*=\"/media/\"]')].filter(n=>!n.closest('[data-slot=embedded-tweet-frame],[role=link]')).map(n=>{{const r=n.getBoundingClientRect();return r.width/r.height}})}})()")
+        shot=pg.evaluate(f"[...{ROOT}.querySelectorAll('.stage .media .m')].map(n=>n.offsetWidth/n.offsetHeight)")
+        return page,shot
+    open_by_key(12); c=card(); want,got_=layout(12)
+    boxes=pg.evaluate(f"[...{ROOT}.querySelectorAll('.stage .media .m')].map(n=>[n.offsetLeft,n.offsetTop,n.offsetWidth,n.offsetHeight])")
+    check("两张高矮不同比例的图:版式照搬页面(并排、宽窄不同、不裁成一样高)",len(got_)==2 and all(abs(a-b)<0.03 for a,b in zip(want,got_)) and abs(boxes[0][1]-boxes[1][1])<=1 and boxes[0][2]>boxes[1][2]*1.2,(want,got_,boxes))
+    download("layout"); pg.keyboard.press("Escape")
+    open_by_key(13); c=card(); ratios=pg.evaluate(f"[...{ROOT}.querySelectorAll('.stage .media img')].map(n=>n.offsetWidth/n.offsetHeight)")
+    check("横向滑动的相册:每张按页面上的比例,不裁",len(ratios)==3 and all(abs(r-0.5)<0.03 for r in ratios),ratios); pg.keyboard.press("Escape")
     open_by_key(9); c=card()
     check("旧版页面:正文前藏着订阅提示,截的还是真正文",c["title"]=="第一笔订单来了" and "订阅" not in c["text"],c["text"][:60]); pg.keyboard.press("Escape")
     open_by_key(10); c=card()
