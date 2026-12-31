@@ -23,6 +23,7 @@ def art(tid,body,extra=""):
       '<div role="group" style="display:flex;flex-direction:row;justify-content:space-between;width:534px;height:20px"><div><button>r</button></div><div><button>t</button></div><div><button>l</button></div><div><button>g</button><button>b</button><button data-engagement-action="share" aria-haspopup="menu" aria-expanded="false">s</button></div></div></div></article>')
 body1=f'<div dir="auto" lang="zh" style="white-space:pre-wrap">{FULL}</div>'
 body2='<div><div dir="auto" lang="zh"><span>长推开头。\n\n第 1 段：这是只有…</span><button lang="zh-cn">显示更多</button></div></div>'
+VIDEO='<div><video poster="https://pbs.twimg.com/ext_tw_video_thumb/1/pu/img/v.jpg" width=300></video></div>'
 MEDIA='<div><img src="https://pbs.twimg.com/media/aaa?format=png&amp;name=small" width=300></div>'
 QUOTE=('<div data-slot="embedded-tweet-frame"><div dir="auto">被引用的人</div><span dir="ltr">@quoted</span><div dir="auto" lang="zh">被引用帖子的正文。</div>'
        '<img src="https://pbs.twimg.com/media/quoteimg?format=png&amp;name=small" width=100></div>')
@@ -46,9 +47,9 @@ document.addEventListener("click",e=>{const b=e.target.closest('[aria-label="分
 d.innerHTML='<div role="menu" style="position:fixed;top:10px;right:10px;width:220px;background:#fff;border:1px solid #ccc"><div><div data-testid="Dropdown">'+OI("通过聊天发送")+OI("复制链接")+'</div></div></div>';
 d.addEventListener("keydown",k=>{if(k.key==="Escape")closeOld()});document.body.append(d)})"""
 HTML=('<!doctype html><html><head><meta charset="utf-8"></head><body style="margin:20px;font-family:sans-serif"><nav aria-label="主要"><a aria-label="个人资料" href="/meme">me</a></nav>'
-  f'<main style="width:600px">{art(1,body1)}{art(2,body2)}{art(3,body1,MEDIA+QUOTE)}{art(4,body1,ARTICLEQ)}{art(5,TRBODY)}{art(6,"",CARD)}{art(7,body1)}{oldart(8,body1,MEDIA+OLDQUOTE)}</main>'
+  f'<main style="width:600px">{art(1,body1)}{art(2,body2)}{art(3,body1,MEDIA+QUOTE)}{art(4,body1,ARTICLEQ)}{art(5,TRBODY)}{art(6,"",CARD)}{art(7,body1)}{oldart(8,body1,MEDIA+OLDQUOTE)}{art(9,body1,VIDEO)}</main>'
   '<script>var x=new XMLHttpRequest();x.open("GET","https://api.x.com/graphql/abc/HomeTimeline");x.send();'+MENUJS+';'+OLDMENUJS+'</script></body></html>')
-data=json.dumps({"data":[tweet(1,FULL),tweet(2,"长推开头。\n\n第 1 段：这是只有…",LONG),tweet(3,FULL),tweet(4,FULL),dict(tweet(5,EN),grok_translated_post_with_availability={"data":{"translation":ZH}}),tweet(6,""),dict(tweet(7,FULL),article={"article_results":{"result":{}}}),tweet(8,FULL)]})
+data=json.dumps({"data":[tweet(1,FULL),tweet(2,"长推开头。\n\n第 1 段：这是只有…",LONG),tweet(3,FULL),tweet(4,FULL),dict(tweet(5,EN),grok_translated_post_with_availability={"data":{"translation":ZH}}),tweet(6,""),dict(tweet(7,FULL),article={"article_results":{"result":{}}}),tweet(8,FULL),tweet(9,FULL)]})
 ok=True
 def check(n,c,e=""):
     global ok; ok&=bool(c); print(("PASS " if c else "FAIL ")+n,e)
@@ -117,6 +118,7 @@ with sync_playwright() as p:
     download("long"); pg.keyboard.press("Escape")
     open_shot(2); c=card()
     check("配图和引用帖都进了图,引用帖的图不混进配图",len(c["imgs"])==2 and "被引用帖子的正文" in (c["quote"] or "") and "@quoted" in c["quote"],c)
+    check("普通配图上没有 ▶",pg.evaluate(f"!{ROOT}.querySelector('.stage .play')"))
     for t in ("polaroid","magazine","cream"):
         pg.click(f"#fl-shot-modal button[data-t={t}]"); pg.wait_for_timeout(200); download("media_"+t)
     pg.screenshot(path=os.path.join(OUT,"modal.png"))
@@ -141,6 +143,9 @@ with sync_playwright() as p:
     c=card()
     check("旧版页面:引用帖单独成框,它的图不混进配图",len(c["imgs"])==2 and all(s in (c["quote"] or "") for s in ("旧版被引用的人","@oldq","旧版引用帖的正文")),c)
     pg.keyboard.press("Escape")
+    open_shot(8); c=card()
+    check("视频封面上画 ▶",pg.evaluate(f"{ROOT}.querySelectorAll('.stage .m .play').length")==1 and len(c["imgs"])==2,c["imgs"])
+    download("video"); pg.keyboard.press("Escape")
     eid=ctx.service_workers[0].url.split("/")[2] if ctx.service_workers else ctx.wait_for_event("serviceworker").url.split("/")[2]
     pop=ctx.new_page(); pop.goto(f"chrome-extension://{eid}/popup.html?all=1"); pop.wait_for_timeout(600)
     pop.click('input[data-key=shotBtn]'); pop.wait_for_timeout(300); pg.bring_to_front()

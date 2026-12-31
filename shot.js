@@ -48,12 +48,12 @@
       const full = (fulls || []).find((f) => f && f.length > text.length && letters(f).startsWith(head));
       if (full) { text = full; complete = true; }
     }
-    const media = [];
+    const media = [], video = [];   // video[i] = 第 i 张是视频 / 动图的封面(图上要画 ▶,不然看着像张普通图甚至黑块)
     for (const n of article.querySelectorAll('img[src*="pbs.twimg.com/"], video[poster]')) {
       const src = n.tagName === "VIDEO" ? n.poster : n.src;
       if (!own(n) || !/pbs\.twimg\.com\/(media|tweet_video_thumb|ext_tw_video_thumb|amplify_video_thumb|card_img)\//.test(src)) continue;
       const url = src.replace(/([?&]name=)\w+/, "$1medium");
-      if (!media.includes(url) && media.length < 4) media.push(url);
+      if (!media.includes(url) && media.length < 4) { media.push(url); video.push(n.tagName === "VIDEO" || /video_thumb\//.test(src)); }
     }
     let quote = null;
     const q = article.querySelector(QUOTE);
@@ -66,7 +66,7 @@
       if (!quote.text) quote.text = [...q.querySelectorAll('div[dir="auto"]')].filter((e) => e !== nm).map((e) => tidy(textOf(e))).filter(Boolean).join("\n");
       if (!quote.text && !quote.handle) quote = null;
     }
-    return { text: tidy(text), media, quote, cut: !complete };
+    return { text: tidy(text), media, video, quote, cut: !complete };
   }
 
   // ---------- 排版结构 ----------
@@ -210,7 +210,8 @@ li{font-weight:700;margin:12px 0;align-items:center}.mk{width:34px;height:34px;l
 .cv p{margin-top:14px;white-space:pre-wrap;word-break:break-word}
 .cv ul{list-style:none;margin-top:14px}.cv li{display:flex;gap:12px;align-items:baseline;word-break:break-word}.mk{flex:none}.tx{min-width:0}
 .cv .em{display:flex;align-items:baseline;gap:.4em}.ei{flex:none}
-.cv .media{display:grid;grid-template-columns:1fr 1fr;gap:6px;margin-top:18px}.media img{width:100%;height:170px;object-fit:cover;border-radius:12px;display:block}.media.one{display:block}.media.one img{height:auto;max-height:520px}.media.three img:first-child{grid-column:span 2;height:220px}
+.cv .media{display:grid;grid-template-columns:1fr 1fr;gap:6px;margin-top:18px}.media img{width:100%;height:170px;object-fit:cover;border-radius:12px;display:block}.media.one{display:block}.media.one img{height:auto;max-height:520px}.media.three .m:first-child{grid-column:span 2}.media.three .m:first-child img{height:220px}
+.cv .m{position:relative;min-width:0}.cv .play{position:absolute;left:50%;top:50%;width:56px;height:56px;margin:-28px 0 0 -28px;border-radius:50%;background:rgba(0,0,0,.6);border:2px solid #fff}.play:after{content:"";position:absolute;left:19px;top:14px;border-left:20px solid #fff;border-top:12px solid transparent;border-bottom:12px solid transparent}
 .cv .quote{margin-top:16px;padding:12px 14px;border:1px solid rgba(128,128,128,.34);border-radius:14px;font-size:.84em;line-height:1.55}.quote b{margin-right:6px}.quote span{opacity:.65}.cv .quote p{margin-top:4px;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:8;overflow:hidden}
 .cv .end{font-weight:900;font-size:20px;margin-top:22px}
 .cv .st{display:flex;flex-wrap:wrap;gap:4px 16px;margin-top:20px;padding-top:13px;border-top:1px solid rgba(128,128,128,.22);font-size:12.5px;line-height:1.5}`;
@@ -238,7 +239,7 @@ li{font-weight:700;margin:12px 0;align-items:center}.mk{width:34px;height:34px;l
     const body = blocks.map((b) => b.items
       ? `<ul>${b.items.map((x, i) => `<li><span class="mk">${t.marker(i)}</span><span class="tx">${esc(x)}</span></li>`).join("")}</ul>`
       : `<p>${lines(b.lines)}</p>`).join("");
-    const media = d.media && d.media.length ? `<div class="media${d.media.length === 1 ? " one" : d.media.length === 3 ? " three" : ""}">${d.media.map((m) => `<img src="${esc(m)}" alt=""/>`).join("")}</div>` : "";
+    const media = d.media && d.media.length ? `<div class="media${d.media.length === 1 ? " one" : d.media.length === 3 ? " three" : ""}">${d.media.map((m, i) => `<div class="m"><img src="${esc(m)}" alt=""/>${d.video && d.video[i] ? '<i class="play"></i>' : ""}</div>`).join("")}</div>` : "";
     const q = d.quote ? `<div class="quote"><b>${esc(d.quote.name)}</b><span>${esc(d.quote.handle)}</span><p>${esc(d.quote.text)}</p></div>` : "";
     const tail = (end ? `<div class="end">${esc(end)}</div>` : "") + statLine(d, showData);
     return `<div class="cv t-${t.id}${size}">${t.deco ? t.deco(d) : ""}${t.top ? t.top(d) : ""}<div class="sheet">${who}${title ? `<div class="title"><span>${esc(title)}</span></div>` : ""}${body}${media}${q}${t.footer ? "" : tail}</div>${t.footer ? `<div class="foot">${tail}</div>` : ""}</div>`;
@@ -346,7 +347,7 @@ label{display:flex;gap:8px;align-items:center;cursor:pointer;margin-top:4px}.msg
     paint();
     const [avatar, ...media] = await Promise.all([data.avatar, ...(data.media || [])].map(inline));
     if (host !== h) return;
-    d = { ...data, avatar, media: media.filter(Boolean) };
+    d = { ...data, avatar, media: media.filter(Boolean), video: (data.video || []).filter((_, i) => media[i]) };   // 没取到的图连同它的标记一起去掉
     paint();
     root.querySelectorAll("button:disabled").forEach((b) => (b.disabled = false));
     msg.textContent = data.cut ? "这条长推只拿到了开头。点进帖子详情页再截,就是全文" : media.length !== d.media.length || (data.avatar && !avatar) ? "有图片没取到,图里先省略了" : "";
