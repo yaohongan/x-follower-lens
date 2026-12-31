@@ -244,8 +244,11 @@ li{font-weight:700;margin:12px 0;align-items:center}.mk{width:34px;height:34px;l
       : `<p>${lines(b.lines)}</p>`).join("");
     const media = d.media && d.media.length ? `<div class="media${d.media.length === 1 ? " one" : d.media.length === 3 ? " three" : ""}">${d.media.map((m, i) => `<div class="m"><img src="${esc(m)}" alt=""/>${d.video && d.video[i] ? '<i class="play"></i>' : ""}</div>`).join("")}</div>` : "";
     const q = d.quote ? `<div class="quote"><b>${esc(d.quote.name)}</b><span>${esc(d.quote.handle)}</span><p>${esc(d.quote.text)}</p></div>` : "";
-    const tail = (end ? `<div class="end">${esc(end)}</div>` : "") + statLine(d, showData);
-    return `<div class="cv t-${t.id}${size}">${t.deco ? t.deco(d) : ""}${t.top ? t.top(d) : ""}<div class="sheet">${who}${title ? `<div class="title"><span>${esc(title)}</span></div>` : ""}${body}${media}${q}${t.footer ? "" : tail}</div>${t.footer ? `<div class="foot">${tail}</div>` : ""}</div>`;
+    // 顺序和原帖一致:结尾那句是正文的一部分,有配图或引用帖时要排在它们前面
+    const closing = end ? `<div class="end">${esc(end)}</div>` : "";
+    const lead = media || q ? closing : "";
+    const tail = (lead ? "" : closing) + statLine(d, showData);
+    return `<div class="cv t-${t.id}${size}">${t.deco ? t.deco(d) : ""}${t.top ? t.top(d) : ""}<div class="sheet">${who}${title ? `<div class="title"><span>${esc(title)}</span></div>` : ""}${body}${lead}${media}${q}${t.footer ? "" : tail}</div>${t.footer ? `<div class="foot">${tail}</div>` : ""}</div>`;
   }
   const cssOf = (id) => BASE + "\n" + (T.find((x) => x.id === id) || T[0]).css;
 

@@ -123,6 +123,10 @@ with sync_playwright() as p:
     open_shot(2); c=card()
     check("配图和引用帖都进了图,引用帖的图不混进配图",len(c["imgs"])==2 and "被引用帖子的正文" in (c["quote"] or "") and "@quoted" in c["quote"],c)
     check("普通配图上没有 ▶",pg.evaluate(f"!{ROOT}.querySelector('.stage .play')"))
+    ORDER=f"(()=>{{const c={ROOT}.querySelector('.stage .cv'),e=c.querySelector('.end'),m=c.querySelector('.media');return !!e&&!!(e.compareDocumentPosition(m)&4)&&c.querySelectorAll('.end').length===1}})()"
+    for t in ids:
+        pg.click(f"#fl-shot-modal button[data-t={t}]"); pg.wait_for_timeout(80)
+        check(f"样式 {t}:结尾那句在图片上面(和原帖顺序一致)",pg.evaluate(ORDER))
     for t in ("polaroid","magazine","cream"):
         pg.click(f"#fl-shot-modal button[data-t={t}]"); pg.wait_for_timeout(200); download("media_"+t)
     pg.screenshot(path=os.path.join(OUT,"modal.png"))
