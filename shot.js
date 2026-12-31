@@ -37,8 +37,11 @@
   // fulls = 接口里的全文 [译文, 原文]:只在页面把长推折叠了时用,挑和页面开头对得上的那个。after = @用户名 链接(正文在它后面)
   function collect(article, fulls, after) {
     const own = (e) => !e.closest(QUOTE);
-    // 原文那块带 lang,X 换成译文后那块没有 lang,所以两种都认;显示名也是 div[dir=auto],靠「在 @用户名 后面」排除
-    const body = [...article.querySelectorAll('[data-testid="tweetText"], div[dir="auto"]')].find((e) => own(e) && !e.closest("a") &&
+    // 旧版页面的正文有专门标记,只认它(没有 = 这条没配文字,不能拿别的文字顶上:正文前面藏着「点击订阅某某」这种看不见的提示)。
+    // 新版没有标记:原文那块带 lang,X 换成译文后那块没有 lang,所以认 div[dir=auto];显示名也是它,靠「在 @用户名 后面」排除
+    const legacy = article.matches('[data-testid="tweet"]');
+    const body = [...article.querySelectorAll(legacy ? '[data-testid="tweetText"]' : 'div[dir="auto"]')].find((e) => own(e) && !e.closest('a, button, [role="button"]') &&
+      e.getBoundingClientRect().height > 0 &&   // 看不见的不算
       (!after || (!e.contains(after) && !!(after.compareDocumentPosition(e) & 4))));
     const truncated = !!body && ([...body.parentElement.querySelectorAll('button, [role="button"], a')].some((b) => /^(显示更多|顯示更多|Show more)$/.test((b.textContent || "").trim())));
     let text = body ? textOf(body) : "";

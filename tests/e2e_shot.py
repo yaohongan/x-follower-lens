@@ -38,6 +38,9 @@ MENUJS="""var IT=t=>'<div><div role="menuitem" id="m'+t+'" data-slot="xds-menu-i
 # X 的旧版页面(2026-12-31 又出现):分享按钮没有任何标记;引用帖只是个可点击的块;菜单项全装在一个 Dropdown 盒子里
 OLDQUOTE=('<div role="link" tabindex="0"><div data-testid="User-Name"><div dir="ltr"><span>旧版被引用的人</span></div><div dir="ltr"><span>@oldq</span></div></div>'
        '<div data-testid="tweetText" lang="zh">旧版引用帖的正文。</div><img src="https://pbs.twimg.com/media/oldq?format=png&amp;name=small" width=100></div>')
+# 旧版正文前面藏着一个看不见的订阅提示;第二条是只发图、没有文字的帖子
+HIDDEN='<div dir="auto" style="width:0;height:0;overflow:hidden">点击 订阅 到 example</div>'
+def oldfocal(tid,body,extra): return oldart(tid,body,extra).replace('<article role="none">','<article data-testid="tweet">')
 def oldart(tid,body,extra):
     h=art(tid,body,extra).replace('data-engagement-action="share"','aria-label="分享帖子"')
     return h.replace('<div style="display:flex;height:40px">','<div data-testid="User-Name" style="display:flex;height:40px">')
@@ -46,10 +49,11 @@ var closeOld=()=>{const o=document.getElementById("oldlayer");if(o)o.remove();do
 document.addEventListener("click",e=>{const b=e.target.closest('[aria-label="分享帖子"]');if(!b)return;b.setAttribute("aria-expanded","true");const d=document.createElement("div");d.id="oldlayer";
 d.innerHTML='<div role="menu" style="position:fixed;top:10px;right:10px;width:220px;background:#fff;border:1px solid #ccc"><div><div data-testid="Dropdown">'+OI("通过聊天发送")+OI("复制链接")+'</div></div></div>';
 d.addEventListener("keydown",k=>{if(k.key==="Escape")closeOld()});document.body.append(d)})"""
+OLDBODY=f'<div dir="auto" lang="zh" data-testid="tweetText" style="white-space:pre-wrap">{FULL}</div>'
 HTML=('<!doctype html><html><head><meta charset="utf-8"></head><body style="margin:20px;font-family:sans-serif"><nav aria-label="主要"><a aria-label="个人资料" href="/meme">me</a></nav>'
-  f'<main style="width:600px">{art(1,body1)}{art(2,body2)}{art(3,body1,MEDIA+QUOTE)}{art(4,body1,ARTICLEQ)}{art(5,TRBODY)}{art(6,"",CARD)}{art(7,body1)}{oldart(8,body1,MEDIA+OLDQUOTE)}{art(9,body1,VIDEO)}</main>'
+  f'<main style="width:600px">{art(1,body1)}{art(2,body2)}{art(3,body1,MEDIA+QUOTE)}{art(4,body1,ARTICLEQ)}{art(5,TRBODY)}{art(6,"",CARD)}{art(7,body1)}{oldart(8,body1,MEDIA+OLDQUOTE)}{art(9,body1,VIDEO)}{oldfocal(10,HIDDEN+OLDBODY,MEDIA)}{oldfocal(11,HIDDEN,MEDIA)}</main>'
   '<script>var x=new XMLHttpRequest();x.open("GET","https://api.x.com/graphql/abc/HomeTimeline");x.send();'+MENUJS+';'+OLDMENUJS+'</script></body></html>')
-data=json.dumps({"data":[tweet(1,FULL),tweet(2,"长推开头。\n\n第 1 段：这是只有…",LONG),tweet(3,FULL),tweet(4,FULL),dict(tweet(5,EN),grok_translated_post_with_availability={"data":{"translation":ZH}}),tweet(6,""),dict(tweet(7,FULL),article={"article_results":{"result":{}}}),tweet(8,FULL),tweet(9,FULL)]})
+data=json.dumps({"data":[tweet(1,FULL),tweet(2,"长推开头。\n\n第 1 段：这是只有…",LONG),tweet(3,FULL),tweet(4,FULL),dict(tweet(5,EN),grok_translated_post_with_availability={"data":{"translation":ZH}}),tweet(6,""),dict(tweet(7,FULL),article={"article_results":{"result":{}}}),tweet(8,FULL),tweet(9,FULL),tweet(10,FULL),tweet(11,"")]})
 ok=True
 def check(n,c,e=""):
     global ok; ok&=bool(c); print(("PASS " if c else "FAIL ")+n,e)
@@ -146,6 +150,12 @@ with sync_playwright() as p:
     open_shot(8); c=card()
     check("视频封面上画 ▶",pg.evaluate(f"{ROOT}.querySelectorAll('.stage .m .play').length")==1 and len(c["imgs"])==2,c["imgs"])
     download("video"); pg.keyboard.press("Escape")
+    def open_by_key(i):
+        pg.hover(f"article >> nth={i} >> img >> nth=0"); pg.keyboard.press("c"); return poll(pg,f"{OPEN} && {READY}")
+    open_by_key(9); c=card()
+    check("旧版页面:正文前藏着订阅提示,截的还是真正文",c["title"]=="第一笔订单来了" and "订阅" not in c["text"],c["text"][:60]); pg.keyboard.press("Escape")
+    open_by_key(10); c=card()
+    check("旧版页面:只有图的帖子,不拿看不见的提示当正文","订阅" not in c["text"],c["text"][:60]); pg.keyboard.press("Escape")
     eid=ctx.service_workers[0].url.split("/")[2] if ctx.service_workers else ctx.wait_for_event("serviceworker").url.split("/")[2]
     pop=ctx.new_page(); pop.goto(f"chrome-extension://{eid}/popup.html?all=1"); pop.wait_for_timeout(600)
     pop.click('input[data-key=shotBtn]'); pop.wait_for_timeout(300); pg.bring_to_front()
