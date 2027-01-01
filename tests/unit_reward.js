@@ -71,6 +71,7 @@ const older = {}; for (let k = 31; k <= 50; k++) older[dk(now - k * D)] = { t: 2
 const m3 = mk([{ d: "2026-11-20", a: 30 }, { d: "2026-12-04", a: 60 }], older), f3 = P.incomeForecast(m3.rec, m3.daily, now);
 check("两笔发放:区间按两笔的真实波动(最小 / 最大),单价中位", f3.mode === "calibrated" && f3.payN === 2 && Math.abs(f3.per.low - 30 / 140000) < 1e-12 && Math.abs(f3.per.high - 60 / 140000) < 1e-12, f3.per);
 check("那一期的每日曝光记得不全:不用它校准,退回社区区间", (() => { const m = mk([{ d: "2026-12-04", a: 42.5 }]); m.daily.days = { [dk(now - D)]: { t: 1, v: 1 } }; const f = P.incomeForecast(m.rec, m.daily, now); return f.mode === "none" || f.mode === "prior"; })());
+check("两笔发放:中位单价是两笔的平均,不是较高那笔", Math.abs(f3.per.mid - 45 / 140000) < 1e-12 && f3.full.mid < f3.full.high, f3.per);
 const snap = P.snapshotForecast(m0.rec, m0.daily, {}, now);
 check("快照:按发放日存一份预估(区间 + 模式 + 第几天)", snap && snap["2026-12-18"] && snap["2026-12-18"].mode === "prior" && snap["2026-12-18"].dayIdx === 9, snap);
 check("快照:数据没变就不重复写", P.snapshotForecast(m0.rec, m0.daily, snap, now) === null);

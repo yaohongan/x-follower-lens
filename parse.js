@@ -757,7 +757,7 @@
     const rMid = medianOf(real);
     return { low: Math.min(cLow, Math.min(...real)), mid: real.length >= 3 ? rMid : Math.sqrt(cMid * rMid), high: Math.max(cHigh, Math.max(...real) * 1.3), refs: real.length };
   }
-  const medianOf = (a) => { const s = a.slice().sort((x, y) => x - y); return s[Math.floor(s.length / 2)]; };
+  const medianOf = (a) => { const s = a.slice().sort((x, y) => x - y); const m = s.length >> 1; return s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2; };   // 偶数个取中间两个的平均(只取一个的话,两笔发放时中位 = 最高价,预估一直偏高)
   // 合格曝光 ÷ 蓝 V 曝光:取加入前每天「奖励累计的变化」除以「当天蓝 V 曝光」的中位数(去重、只算原创、只算首页,所以小于 1)。样本不够就按 70% 假设
   function qualRatio(rec, daily) {
     const days = (rec && rec.days) || {}, dd = (daily && daily.days) || {};
