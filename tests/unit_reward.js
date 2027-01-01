@@ -13,6 +13,14 @@ const withPay = P.parseJoinedPage(["$73.60", "累计收益发放", "付款", "De
 check("有付款记录:金额和日期配对,按日期排序,不把「下次发放日期」当成付款", withPay && withPay.payments.length === 2 && withPay.payments[0].d === "2026-11-20" && withPay.payments[0].a === 31.1 && withPay.payments[1].a === 42.5 && withPay.next === "2026-12-18", withPay);
 check("英文页面也认(Total payouts / Next payout date)", (P.parseJoinedPage(["$5.00", "Total payouts", "Payments", "Next payout date", "Dec 18, 2026"]) || {}).next === "2026-12-18");
 check("没加入时的页面(累计曝光数)不会被当成已启用", P.parseJoinedPage(["过去 90 天内,累积至少 50 万次", "373.1K", "回复不计入曝光"]) === null);
+// 两笔以上:你 1/2 的真实页面排列。金额必须配自己下面那行日期
+const two = P.parseJoinedPage(["$605.33", "累计收益发放", "付款", "下次发放日期", "Jan 15, 2027", "$228.92", "Jan 1, 2027", "$376.41", "Dec 18, 2026"]);
+const want = [{ d: "2026-12-18", a: 376.41 }, { d: "2027-01-01", a: 228.92 }];
+check("两笔付款:各配各的日期,1/1 只有一笔", JSON.stringify(two.payments) === JSON.stringify(want), two.payments);
+const bad = [want[0], want[1], { d: "2027-01-01", a: 376.41 }];
+check("本地已经存错的记录:读取时挑掉那笔假的", JSON.stringify(P.cleanPayments(bad)) === JSON.stringify(want), P.cleanPayments(bad));
+check("合并:页面读到的日期以页面为准,错记录被换掉,页面没列的旧记录保留", JSON.stringify(P.mergePayments([...bad, { d: "2026-12-04", a: 40 }], want)) === JSON.stringify([{ d: "2026-12-04", a: 40 }, ...want]));
+check("两期金额恰好相同(各自一天)不会被误删", P.cleanPayments([{ d: "2026-12-04", a: 40 }, { d: "2026-12-18", a: 40 }]).length === 2);
 // ---- 刷新节奏 ----
 const joined = (over) => Object.assign({ state: "joined", stateAt: now - 3600e3, at: 0, days: {}, joined: { total: 0, next: "2026-12-18", payments: [], at: now - 3600e3 } }, over || {});
 const fresh = { at: now - 3600e3, days: {} };

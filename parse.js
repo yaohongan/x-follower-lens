@@ -691,12 +691,37 @@
       for (let i = 0; i < Math.min(seg.length, 40); i++) { if (parseMoney(seg[i]) !== null || parseDateText(seg[i])) other = 0; else if (++other >= 3) { cut = i - 2; break; } }
       seg.length = Math.min(cut, 40);
       raw.push(...seg.slice(0, 12));
-      const am = [], dt = [];
-      seg.forEach((s, i) => { const a = parseMoney(s); if (a !== null) am.push([i, a]); const d = parseDateText(s); if (d) dt.push([i, d]); });
-      for (const [i, a] of am) { let best = null; for (const [j, d] of dt) if (!best || Math.abs(j - i) < Math.abs(best[0] - i)) best = [j, d]; if (best) payments.push({ d: best[1], a }); }
+      // 按页面顺序两两配对,每个金额、每个日期只用一次(网页版是「金额 → 日期」一行行排,反过来排的也认)。
+      // 以前是「金额配最近的日期」:两笔以上时,中间的金额离上一行和自己这行的日期一样近,会配到上一行的日期
+      let open = null;
+      for (const s of seg) {
+        const a = parseMoney(s), d = a === null ? parseDateText(s) : null;
+        if (a === null && !d) continue;
+        const cur = a !== null ? { a } : { d };
+        if (open && ("a" in open) !== ("a" in cur)) { payments.push({ d: cur.d || open.d, a: "a" in cur ? cur.a : open.a }); open = null; }
+        else open = cur;
+      }
     }
     const seen = new Set(), uniq = payments.filter((p) => { const k = p.d + "|" + p.a; if (seen.has(k)) return false; seen.add(k); return true; }).sort((a, b) => (a.d < b.d ? -1 : 1));
     return { total, next, payments: uniq, raw };
+  }
+  // 一个发放日只有一笔。旧版本配错过(把上一期的金额又记到了新日期上),本地存的错记录要在读取时挑掉:
+  // 同一天有多笔时,去掉「金额在别的日期也出现过」的那笔
+  function cleanPayments(list) {
+    const all = list || [];
+    return all.filter((p) => {
+      const same = all.filter((q) => q.d === p.d);
+      if (same.length < 2) return true;
+      const elsewhere = (x) => all.some((q) => q.d !== x.d && q.a === x.a);
+      return same.every(elsewhere) || !elsewhere(p);
+    });
+  }
+  // 存盘时合并:页面上这次读到的日期以页面为准,页面上没列出的旧记录保留
+  function mergePayments(old, fresh) {
+    const dates = new Set((fresh || []).map((p) => p.d)), seen = new Set();
+    return cleanPayments([...(old || []).filter((p) => !dates.has(p.d)), ...(fresh || [])])
+      .filter((p) => { const k = p.d + "|" + p.a; if (seen.has(k)) return false; seen.add(k); return true; })
+      .sort((a, b) => (a.d < b.d ? -1 : 1)).slice(-40);
   }
   // 本期发放周期:X 每两周结算一次,每个人的发放日不一样。周期不用猜:页面直接给了「下次发放日期」,往前推 14 天就是本期起点。
   // 本期已累计的蓝 V 曝光 = 本期内每天的蓝 V 曝光之和(来自账号分析页)。折算美元:要有最近一次发放才行——用「那次发放金额 ÷ 那一期的蓝 V 曝光」当单价。
@@ -715,7 +740,7 @@
       dayIdx = Math.min(PERIOD, Math.max(1, Math.floor((now - start) / DAY) + 1));
       for (let ms = start; ms < Math.min(nextMs, todayMs); ms += DAY) { expected++; const d = dd[dayKey(ms)]; if (d) { sumV += d.v; sumT += d.t; known++; } }
     }
-    const pays = (j.payments || []).slice().sort((a, b) => (a.d < b.d ? -1 : 1));
+    const pays = cleanPayments(j.payments).slice().sort((a, b) => (a.d < b.d ? -1 : 1));
     const last = pays[pays.length - 1];
     let rate = null;
     if (last && last.a > 0) {
@@ -793,7 +818,7 @@
     let pv = 0, pk = 0;
     for (let i = 1; i <= ps.period; i++) { const d = dd[dayKey(start - i * 864e5)]; if (d) { pv += d.v; pk++; } }
     out.prevV = pk >= 12 && pv > 0 ? pv * ps.period / pk : null;
-    const rs = (rec.joined.payments || []).map((p) => payRate(p, dd)).filter((x) => x !== null);
+    const rs = cleanPayments(rec.joined.payments).map((p) => payRate(p, dd)).filter((x) => x !== null);
     let per;                                               // 每蓝 V 曝光多少美元
     if (rs.length) {
       const mid = medianOf(rs);
@@ -821,7 +846,7 @@
     const j = rec && rec.joined;
     if (!j || !(j.payments || []).length) return null;
     const dd = (daily && daily.days) || {};
-    const p = j.payments.slice().sort((a, b) => (a.d < b.d ? -1 : 1)).pop();
+    const p = cleanPayments(j.payments).slice().sort((a, b) => (a.d < b.d ? -1 : 1)).pop();
     const rate = payRate(p, dd);
     if (rate === null) return null;
     const pe = Date.parse(p.d + "T00:00:00Z");
@@ -851,7 +876,7 @@
   // 发放后:把当时的预估和实际发的对比。发放日期和预估快照的日期差 2 天以内就算同一期
   function forecastReview(payments, fc) {
     const out = [];
-    for (const p of payments || []) {
+    for (const p of cleanPayments(payments)) {
       const t = Date.parse(p.d + "T00:00:00Z");
       const key = Object.keys(fc || {}).find((k) => Math.abs(Date.parse(k + "T00:00:00Z") - t) <= 2 * 864e5);
       if (!key) continue;
@@ -867,7 +892,7 @@
   const encHist = (arr) => arr.map((p) => Math.round(p[0] / 60000).toString(36) + ":" + Math.max(0, Math.round(p[1])).toString(36)).join(";");
   const decHist = (v) => Array.isArray(v) ? v : typeof v === "string" && v ? v.split(";").map((s) => { const i = s.indexOf(":"); return [parseInt(s.slice(0, i), 36) * 60000, parseInt(s.slice(i + 1), 36)]; }).filter((p) => p[0] > 0 && p[1] >= 0) : [];
 
-  const api = { calibrationSample, priorPerVerified, RATE_REFS, payRate, autoUrgent, qualRatio, incomeForecast, snapshotForecast, forecastReview, PRIOR_PER_K, parseDateText, parseJoinedPage, payoutSummary, encHist, decHist, parseCount, rewardSummary, rewardDayFor, autoNeed, parseOverviewDaily, rewardDaily, followerEta, FOLLOW_LADDER, pickDomains, tweetDomains, parseCustomDomains, DOMAINS, FLOW_TIERS, flowOf, POT, POT_TIERS, potAgeWeight, potentialOf, fmtTimes, trendOf, fmtRate, DEFAULTS, mergeSettings, extract, tags, tier, fmt, fmtRatio, ratioOf, engagementOf, shouldDim, deltaFrom, qualityScore, fmtPace, usualViews, statusOf, tweetsSummary };
+  const api = { cleanPayments, mergePayments, calibrationSample, priorPerVerified, RATE_REFS, payRate, autoUrgent, qualRatio, incomeForecast, snapshotForecast, forecastReview, PRIOR_PER_K, parseDateText, parseJoinedPage, payoutSummary, encHist, decHist, parseCount, rewardSummary, rewardDayFor, autoNeed, parseOverviewDaily, rewardDaily, followerEta, FOLLOW_LADDER, pickDomains, tweetDomains, parseCustomDomains, DOMAINS, FLOW_TIERS, flowOf, POT, POT_TIERS, potAgeWeight, potentialOf, fmtTimes, trendOf, fmtRate, DEFAULTS, mergeSettings, extract, tags, tier, fmt, fmtRatio, ratioOf, engagementOf, shouldDim, deltaFrom, qualityScore, fmtPace, usualViews, statusOf, tweetsSummary };
   if (typeof module !== "undefined") module.exports = api;
   else root.FollowerLensParse = api;
 })(typeof window !== "undefined" ? window : globalThis);

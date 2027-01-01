@@ -323,7 +323,7 @@
     storage.get("fl_reward").then((o) => {
       const rec = o.fl_reward || { days: {} };
       const old = (rec.joined && rec.joined.payments) || [];
-      const seen = new Set(), pays = [...old, ...info.payments].filter((p) => { const k = p.d + "|" + p.a; if (seen.has(k)) return false; seen.add(k); return true; }).sort((a, b) => (a.d < b.d ? -1 : 1)).slice(-40);   // 付款记录只增不减
+      const pays = P.mergePayments(old, info.payments);
       rec.state = "joined"; rec.stateAt = now;
       rec.joined = { total: info.total, next: info.next, payments: pays, raw: info.raw && info.raw.length ? info.raw : undefined, at: now };
       storage.set({ fl_reward: rec }, () => tellDone("reward"));
